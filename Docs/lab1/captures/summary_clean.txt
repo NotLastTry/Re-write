@@ -1,0 +1,4 @@
+clean run
+phase=steady frames=871 wall_s=5.00 avg_fps=174.3 avg_ms=5.74 p95=7.25 max=37.16 columns=13 gc_mb=36.0
+phase=traversal frames=285 wall_s=3.97 avg_fps=71.8 avg_ms=13.92 p95=33.13 max=997.24 columns=12 gc_mb=29.8
+phase=editing frames=402 wall_s=3.00 avg_fps=133.8 avg_ms=7.47 p95=35.90 max=71.08 columns=0 gc_mb=9.1

@@ -1,0 +1,19 @@
+Unity Profiler lab capture (editor play mode)
+unity: 6000.5.9f1
+scene: TestScene
+sampler_started_s: 22.543
+phase=wait frames=1 wall_s=0.015 sum_ms=14.5 avg_fps=68.8 frame_ms_avg=14.53 p95=14.53 max=14.53 columns=13 gc_mb=0.0 chunks_max=52
+phase=steady frames=1406 wall_s=7.999 sum_ms=7998.7 avg_fps=175.8 frame_ms_avg=5.69 p95=7.34 max=65.33 columns=0 gc_mb=32.5 chunks_max=52
+phase=traversal frames=299 wall_s=4.900 sum_ms=4900.1 avg_fps=61.0 frame_ms_avg=16.39 p95=43.19 max=727.71 columns=12 gc_mb=42.8 chunks_max=52
+phase=editing frames=248 wall_s=4.002 sum_ms=4001.8 avg_fps=62.0 frame_ms_avg=16.14 p95=71.79 max=106.52 columns=0 gc_mb=6.2 chunks_max=52
+counters: 10
+counter: Camera.Render
+counter: BehaviourUpdate
+counter: Physics.Simulate
+counter: Total Used Memory
+counter: GC Allocated In Frame
+counter: Triangles Count
+counter: SetPass Calls Count
+counter: CPU Main Thread Frame Time
+counter: CPU Render Thread Frame Time
+counter: GPU Frame Time
