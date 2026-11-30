@@ -8,7 +8,8 @@ namespace Voxels
     /// </summary>
     public static class VoxelBootstrap
     {
-        const bool AutoStart = true;
+        /// <summary>Автозапуск мира в любой сцене. Прототип Lab2 отключает его на старте.</summary>
+        public static bool AutoStart = true;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Start()
