@@ -1,403 +1,300 @@
 #!/usr/bin/env python3
-"""Сборка отчёта по ЛР №1 (ветка MOIP, только профилирование) в .docx.
+"""Отчёт по ЛР №1 в простом оформлении (по образцу РМП_Нагорнов_А.В._ЛР1.docx).
 
 Запуск:
     python build_report.py <каталог_lab1> <выходной_docx>
 
-Данные берутся из charts/stats.json и charts/stages.csv, картинки — из charts и captures.
+В отчёте только текст и скриншоты Unity Profiler — без таблиц и графиков.
 """
 
-import json
 import os
 import sys
 
-import pandas as pd
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Cm, Pt, RGBColor
+from docx.shared import Cm, Pt
 
-STAGE_TITLES = {
-    "steady": "Спокойный обзор",
-    "traversal": "Телепорт 256 блоков",
-    "editing": "Правка блоков",
-}
+LOGO_WIDTH_CM = 2.6
 
 
-def set_cell_shading(cell, color):
-    shading = OxmlElement("w:shd")
-    shading.set(qn("w:val"), "clear")
-    shading.set(qn("w:color"), "auto")
-    shading.set(qn("w:fill"), color)
-    cell._tc.get_or_add_tcPr().append(shading)
+def set_no_borders(table):
+    tbl_pr = table._tbl.tblPr
+    borders = OxmlElement("w:tblBorders")
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        element = OxmlElement("w:{0}".format(edge))
+        element.set(qn("w:val"), "none")
+        element.set(qn("w:sz"), "0")
+        element.set(qn("w:space"), "0")
+        element.set(qn("w:color"), "auto")
+        borders.append(element)
+    tbl_pr.append(borders)
+
+
+def set_cell_no_borders(cell):
+    tc_pr = cell._tc.get_or_add_tcPr()
+    borders = OxmlElement("w:tcBorders")
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        element = OxmlElement("w:{0}".format(edge))
+        element.set(qn("w:val"), "nil")
+        borders.append(element)
+    tc_pr.append(borders)
+
+
+def make_floating(drawing, pos_h_emu=-3810, pos_v_emu=104775):
+    """Превращает вставленную картинку в плавающую (как логотип в образце)."""
+    inline = drawing.find(qn("wp:inline"))
+    if inline is None:
+        return
+    anchor = OxmlElement("wp:anchor")
+    for key, value in (("distT", "0"), ("distB", "0"), ("distL", "114300"), ("distR", "114300"),
+                       ("simplePos", "0"), ("relativeHeight", "251659264"), ("behindDoc", "0"),
+                       ("locked", "0"), ("layoutInCell", "0"), ("allowOverlap", "1")):
+        anchor.set(key, value)
+    simple = OxmlElement("wp:simplePos"); simple.set("x", "0"); simple.set("y", "0")
+    anchor.append(simple)
+    pos_h = OxmlElement("wp:positionH"); pos_h.set("relativeFrom", "column")
+    offset = OxmlElement("wp:posOffset"); offset.text = str(pos_h_emu); pos_h.append(offset)
+    anchor.append(pos_h)
+    pos_v = OxmlElement("wp:positionV"); pos_v.set("relativeFrom", "paragraph")
+    offset_v = OxmlElement("wp:posOffset"); offset_v.text = str(pos_v_emu); pos_v.append(offset_v)
+    anchor.append(pos_v)
+    extent = inline.find(qn("wp:extent"))
+    effect = inline.find(qn("wp:effectExtent"))
+    doc_pr = inline.find(qn("wp:docPr"))
+    frame_pr = inline.find(qn("wp:cNvGraphicFramePr"))
+    graphic = inline.find(qn("a:graphic"))
+    for child in (extent, effect):
+        if child is not None:
+            anchor.append(child)
+    anchor.append(OxmlElement("wp:wrapNone"))
+    for child in (doc_pr, frame_pr, graphic):
+        if child is not None:
+            anchor.append(child)
+    drawing.remove(inline)
+    drawing.append(anchor)
 
 
 def style_document(document):
     style = document.styles["Normal"]
     style.font.name = "Times New Roman"
-    style.font.size = Pt(12)
+    style.font.size = Pt(14)
     style.element.rPr.rFonts.set(qn("w:eastAsia"), "Times New Roman")
-    style.paragraph_format.line_spacing = 1.25
-    style.paragraph_format.space_after = Pt(4)
-
-    for level in range(1, 4):
-        heading = document.styles["Heading {0}".format(level)]
-        heading.font.name = "Times New Roman"
-        heading.font.color.rgb = RGBColor(0x1F, 0x1F, 0x1F)
-        heading.font.size = Pt(16 - level * 2)
-        heading.font.bold = True
+    style.paragraph_format.line_spacing = 1.5
+    style.paragraph_format.space_after = Pt(0)
 
     section = document.sections[0]
     section.page_width = Cm(21.0)
     section.page_height = Cm(29.7)
-    section.left_margin = Cm(2.5)
+    section.left_margin = Cm(3.0)
     section.right_margin = Cm(1.5)
     section.top_margin = Cm(2.0)
     section.bottom_margin = Cm(2.0)
 
 
-def add_page_numbers(document):
-    paragraph = document.sections[0].footer.paragraphs[0]
-    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run = paragraph.add_run()
-    begin = OxmlElement("w:fldChar"); begin.set(qn("w:fldCharType"), "begin")
-    instr = OxmlElement("w:instrText"); instr.set(qn("xml:space"), "preserve"); instr.text = "PAGE"
-    end = OxmlElement("w:fldChar"); end.set(qn("w:fldCharType"), "end")
-    run._r.append(begin); run._r.append(instr); run._r.append(end)
-    run.font.size = Pt(10)
-
-
-def p(document, text="", bold=False, italic=False, align=None, size=None, space_after=None):
+def para(document, text="", bold=False, italic=False, size=14, font="Times New Roman",
+         align=None, indent=None, underline=False, space_before=0, space_after=0, line_spacing=1.5):
     item = document.add_paragraph()
     run = item.add_run(text)
     run.bold = bold
     run.italic = italic
-    if size:
-        run.font.size = Pt(size)
+    run.underline = underline
+    run.font.size = Pt(size)
+    run.font.name = font
     if align is not None:
         item.alignment = align
-    if space_after is not None:
-        item.paragraph_format.space_after = Pt(space_after)
+    if indent is not None:
+        item.paragraph_format.first_line_indent = Cm(indent)
+    item.paragraph_format.space_before = Pt(space_before)
+    item.paragraph_format.space_after = Pt(space_after)
+    item.paragraph_format.line_spacing = line_spacing
     return item
 
 
-def bullet(document, text):
-    item = document.add_paragraph(style="List Bullet")
-    item.add_run(text)
-    item.paragraph_format.space_after = Pt(2)
+def mixed_paragraph(document, parts, indent=1.25, align=WD_ALIGN_PARAGRAPH.JUSTIFY):
+    """parts: список (текст, bold) — позволяет выделить «Цель:»/«Задание:»."""
+    item = document.add_paragraph()
+    item.alignment = align
+    item.paragraph_format.first_line_indent = Cm(indent)
+    item.paragraph_format.line_spacing = 1.5
+    item.paragraph_format.space_after = Pt(0)
+    for text, bold in parts:
+        run = item.add_run(text)
+        run.bold = bold
+        run.font.size = Pt(14)
+        run.font.name = "Times New Roman"
     return item
 
 
-def add_table(document, headers, rows, widths=None, font_size=9.5, header_fill="D9E2F3"):
-    table = document.add_table(rows=1, cols=len(headers))
-    table.style = "Table Grid"
-    table.alignment = WD_TABLE_ALIGNMENT.CENTER
-    tr_pr = table.rows[0]._tr.get_or_add_trPr()
-    header = OxmlElement("w:tblHeader"); header.set(qn("w:val"), "true"); tr_pr.append(header)
-    header_cells = table.rows[0].cells
-    for index, header in enumerate(headers):
-        header_cells[index].text = ""
-        run = header_cells[index].paragraphs[0].add_run(header)
-        run.bold = True
-        run.font.size = Pt(font_size)
-        header_cells[index].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-        set_cell_shading(header_cells[index], header_fill)
-    for row in rows:
-        new_row = table.add_row()
-        cant = OxmlElement("w:cantSplit"); new_row._tr.get_or_add_trPr().append(cant)
-        cells = new_row.cells
-        for index, value in enumerate(row):
-            cells[index].text = ""
-            run = cells[index].paragraphs[0].add_run(str(value))
-            run.font.size = Pt(font_size)
-            cells[index].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-    if widths:
-        for row in table.rows:
-            for index, width in enumerate(widths):
-                row.cells[index].width = Cm(width)
-    document.add_paragraph().paragraph_format.space_after = Pt(2)
-    return table
-
-
-def add_figure(document, path, caption, width_cm=16.0):
-    if not os.path.exists(path):
-        p(document, "[нет файла: {0}]".format(os.path.basename(path)), italic=True)
-        return
+def add_picture(document, path, width_cm=16.0):
     document.add_picture(path, width=Cm(width_cm))
     document.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
-    caption_paragraph = document.add_paragraph()
-    caption_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run = caption_paragraph.add_run(caption)
-    run.italic = True
-    run.font.size = Pt(10)
-    caption_paragraph.paragraph_format.space_after = Pt(8)
+    document.paragraphs[-1].paragraph_format.first_line_indent = Cm(0)
+
+
+def caption(document, text):
+    item = document.add_paragraph()
+    item.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    item.paragraph_format.first_line_indent = Cm(0)
+    item.paragraph_format.space_after = Pt(10)
+    run = item.add_run(text)
+    run.font.size = Pt(14)
+    run.font.name = "Times New Roman"
+
+
+def title_page(document, logo_path):
+    spacing = 1.0
+    para(document, "ФЕДЕРАЛЬНОЕ ГОСУДАРСТВЕННОЕ АВТОНОМНОЕ ОБРАЗОВАТЕЛЬНОЕ",
+         bold=True, size=11, font="Arial", align=WD_ALIGN_PARAGRAPH.CENTER, line_spacing=spacing)
+    para(document, "УЧРЕЖДЕНИЕ ВЫСШЕГО ОБРАЗОВАНИЯ",
+         bold=True, size=11, font="Arial", align=WD_ALIGN_PARAGRAPH.CENTER, line_spacing=spacing)
+
+    logo_paragraph = document.add_paragraph()
+    logo_paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    logo_paragraph.paragraph_format.first_line_indent = Cm(0)
+    logo_paragraph.paragraph_format.line_spacing = 1.0
+    logo_paragraph.paragraph_format.space_after = Pt(0)
+    logo_run = logo_paragraph.add_run()
+    logo_run.add_picture(logo_path, width=Cm(LOGO_WIDTH_CM))
+    make_floating(logo_paragraph._p.find(qn("w:r")).find(qn("w:drawing")))
+
+    university = para(document, "МОСКОВСКИЙ ПОЛИТЕХНИЧЕСКИЙ УНИВЕРСИТЕТ", bold=True, size=13,
+                      font="Arial", align=WD_ALIGN_PARAGRAPH.CENTER, line_spacing=spacing)
+    university.paragraph_format.left_indent = Cm(2.6)
+    faculty = para(document, "Факультет Информационных технологий", bold=True, italic=True, size=11,
+                   font="Arial", align=WD_ALIGN_PARAGRAPH.CENTER, line_spacing=spacing, space_before=6)
+    faculty.paragraph_format.left_indent = Cm(2.6)
+    department = para(document, "Кафедра Информатики и информационных технологий", bold=True,
+                      italic=True, size=11, font="Arial", align=WD_ALIGN_PARAGRAPH.CENTER,
+                      line_spacing=spacing)
+    department.paragraph_format.left_indent = Cm(2.6)
+
+    document.add_paragraph()
+    para(document, "направление подготовки", bold=True, align=WD_ALIGN_PARAGRAPH.LEFT, line_spacing=spacing)
+    para(document, "09.03.02 «Информационные системы и технологии»", bold=True, size=14,
+         font="Arial", align=WD_ALIGN_PARAGRAPH.LEFT, line_spacing=spacing)
+
+    document.add_paragraph()
+
+    para(document, "ЛАБОРАТОРНАЯ РАБОТА № 1", bold=True, size=18, align=WD_ALIGN_PARAGRAPH.CENTER, line_spacing=spacing)
+    document.add_paragraph()
+    para(document, "Дисциплина: Методы оптимизации игровых проектов", bold=True,
+         align=WD_ALIGN_PARAGRAPH.LEFT, line_spacing=spacing)
+    para(document, "Тема: Анализ типичных проблем производительности и работа с профайлерами "
+                   "Unity Profiler", bold=True, align=WD_ALIGN_PARAGRAPH.LEFT, line_spacing=spacing)
+
+    document.add_paragraph()
+
+    para(document, "Выполнил(а): студент(ка) группы ____231-339______",
+         bold=True, align=WD_ALIGN_PARAGRAPH.RIGHT, line_spacing=spacing)
+    para(document, "Нагорнов А.В.", bold=True, align=WD_ALIGN_PARAGRAPH.RIGHT, line_spacing=spacing)
+    para(document, "(Фамилия И.О.)", size=8, align=WD_ALIGN_PARAGRAPH.RIGHT, line_spacing=spacing)
+    para(document, "Дата, подпись ______30.11.26______  ___________",
+         bold=True, align=WD_ALIGN_PARAGRAPH.RIGHT, line_spacing=spacing)
+    para(document, "(Дата)                                (Подпись)", size=8,
+         align=WD_ALIGN_PARAGRAPH.RIGHT, line_spacing=spacing)
+
+    document.add_paragraph()
+    para(document, "Проверил: _______________________  ___________",
+         bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, line_spacing=spacing)
+    para(document, "(Фамилия И.О., степень, звание)          (Оценка)", size=8,
+         align=WD_ALIGN_PARAGRAPH.CENTER, line_spacing=spacing)
+    para(document, "Дата, подпись ________________  ___________",
+         bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, line_spacing=spacing)
+    para(document, "(Дата)                                (Подпись)", size=8,
+         align=WD_ALIGN_PARAGRAPH.CENTER, line_spacing=spacing)
+
+    document.add_paragraph()
+    para(document, "Замечания: _______________________________________________________",
+         bold=True, align=WD_ALIGN_PARAGRAPH.LEFT, line_spacing=spacing)
+    para(document, "__________________________________________________________________",
+         bold=True, align=WD_ALIGN_PARAGRAPH.LEFT, line_spacing=spacing)
+
+    for _ in range(2):
+        document.add_paragraph()
+
+    para(document, "Москва", bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, line_spacing=spacing)
+    para(document, "2026", bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, line_spacing=spacing)
 
 
 def build(lab_dir, output_path):
-    stats = json.load(open(os.path.join(lab_dir, "charts", "stats.json"), encoding="utf-8"))
-    stages = {item["phase"]: item for item in stats["stages"]}
-    steady = stages["steady"]
-    traversal = stages["traversal"]
-    editing = stages["editing"]
-    spikes = stats["spikes"]
-
     document = Document()
     style_document(document)
-    add_page_numbers(document)
-
-    # ---------------------------------------------------------------- титул
-    for _ in range(6):
-        document.add_paragraph()
-    p(document, "МЕТОДЫ ОПТИМИЗАЦИИ ИГРОВЫХ ПРОЕКТОВ", bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, size=12)
-    document.add_paragraph()
-    p(document, "ЛАБОРАТОРНАЯ РАБОТА №1", bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, size=20)
-    p(document, "Анализ типичных проблем производительности\nи работа с профайлерами Unity Profiler",
-      bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, size=14)
-    document.add_paragraph()
-    document.add_paragraph()
-    p(document, "Проект: Re-write (воксельный движок)", align=WD_ALIGN_PARAGRAPH.CENTER)
-    p(document, "Ветка: MOIP (базовая, без оптимизаций)", align=WD_ALIGN_PARAGRAPH.CENTER)
-    p(document, "Сцена: Assets/TestScene.unity", align=WD_ALIGN_PARAGRAPH.CENTER)
-    p(document, "Версия Unity: 6000.5.9f1, HDRP 17.5.0", align=WD_ALIGN_PARAGRAPH.CENTER)
-    p(document, "Стенд: AMD Ryzen 7 7800X3D, 32 ГБ ОЗУ, NVIDIA GeForce RTX 3060 12 ГБ, Windows 11",
-      align=WD_ALIGN_PARAGRAPH.CENTER)
-    document.add_paragraph()
-    p(document, "2026 г.", align=WD_ALIGN_PARAGRAPH.CENTER)
+    logo_path = os.path.join(lab_dir, "assets", "logo.png")
+    title_page(document, logo_path)
     document.add_page_break()
 
-    # ---------------------------------------------------------------- цель
-    document.add_heading("1. Цель работы", level=1)
-    p(document, "Научиться использовать Unity Profiler для поиска и анализа узких мест, а также предложить "
-                "методы их устранения.")
-    p(document, "Задачи:")
-    bullet(document, "изучить типичные проблемы производительности игровых проектов (высокая загрузка CPU/GPU, "
-                     "просадки FPS, GC и память, физика, загрузка ресурсов);")
-    bullet(document, "снять профиль реальной сцены проекта и найти моменты просадок;")
-    bullet(document, "разобрать вкладки Profiler и выделить узкие места;")
-    bullet(document, "предложить методы устранения; оптимизация кода в этой ветке не выполняется — "
-                     "она вынесена в отдельную ветку проекта.")
+    mixed_paragraph(document, [
+        ("Цель: ", True),
+        ("научиться использовать Unity Profiler для поиска и анализа узких мест производительности "
+         "и предложить методы их устранения.", False),
+    ])
+    mixed_paragraph(document, [
+        ("Задание: ", True),
+        ("открыть сцену TestScene проекта Re-write, включить в Profiler модули CPU, GPU, Rendering, "
+         "Memory и Physics, запустить игру в Play Mode и снять профиль в спокойном режиме, при телепорте "
+         "на 256 блоков и при правке блоков. Найти просадки кадров, определить их причины и предложить "
+         "методы устранения. Оптимизацию в этой ветке не выполнять: ветка MOIP остаётся базовой, "
+         "оптимизированная версия находится в отдельной ветке проекта.", False),
+    ])
 
-    # ---------------------------------------------------------------- стенд
-    document.add_heading("2. Стенд и инструменты", level=1)
-    p(document, "Замеры выполнялись в редакторе Unity 6000.5.9f1 (HDRP 17.5.0) на рабочей станции: "
-                "AMD Ryzen 7 7800X3D (8 ядер / 16 потоков), 32 ГБ ОЗУ, NVIDIA GeForce RTX 3060 12 ГБ, Windows 11. "
-                "Профилирование запускалось в режиме Play через MCP-подключение к редактору, поэтому в кадровое "
-                "время входит и служебная работа редактора (EditorLoop) — это отмечено в выводах.")
-    p(document, "Использованные инструменты и вкладки:")
-    bullet(document, "Unity Profiler: CPU Usage (главный и рендер-потоки, иерархия вызовов), GPU Usage, "
-                     "Rendering, Memory, Physics, скрипты;")
-    bullet(document, "ProfilerRecorder + FrameTimingManager — программное снятие счётчиков (CPU Main Thread/"
-                     "Render Thread Frame Time, GPU Frame Time, PlayerLoop, GC Allocated In Frame, "
-                     "Triangles Count, SetPass Calls Count, Physics.Simulate);")
-    bullet(document, "запись .raw в Profiler (файл можно открыть в Profile Analyzer для сравнения кадров);")
-    bullet(document, "Frame Debugger — разбор проходов отрисовки кадра (145 событий: depth prepass, GBuffer, "
-                     "motion vectors, SSAO, четыре прохода теней);")
-    bullet(document, "собственный сниматель на C# (через MCP execute_code): пишет покадровый CSV со счётчиками "
-                     "Profiler и сам проходит сценарий, чтобы замеры были воспроизводимыми.")
+    document.add_paragraph()
+    para(document, "Выполнение работы", align=WD_ALIGN_PARAGRAPH.CENTER)
 
-    # ---------------------------------------------------------------- сцена
-    document.add_heading("3. Характеристика проекта и сцены", level=1)
-    p(document, "Re-write — учебный воксельный движок. Мир строится во время игры из чанков 32×32×32 блока "
-                "(по высоте 128 блоков, то есть 4 чанка), блоки процедурные:")
-    bullet(document, "рельеф — fBm-шум, domain warp, ridged-горы и клеточно-автоматная осыпь (Burst-джобы);")
-    bullet(document, "3D-плотность — нависания и карнизы (в сцене включена);")
-    bullet(document, "пещеры — трёхмерный клеточный автомат; структуры — деревья, кактусы, валуны;")
-    bullet(document, "стриминг — радиус 2 колонки (13 колонок вокруг игрока), 1 колонка за кадр, "
-                     "выгрузка колонок за пределами радиуса 3;")
-    bullet(document, "рендер — 12 материалов/сабмешей на чанк (HDRP/Lit и Shader Graph блоков);")
-    bullet(document, "физика — MeshCollider на каждый чанк, игрок на CharacterController.")
-    p(document, "Сцена TestScene содержит три объекта: VoxelEngine, Directional Light и префаб Player. "
-                "Мир создаётся целиком в рантайме, поэтому профилировать нужно именно стриминг и генерацию.")
+    mixed_paragraph(document, [(
+        "Сцена TestScene — воксельный мир: чанки 32×32×32 блока, по высоте 128 блоков (четыре чанка), "
+        "радиус стриминга 2 колонки (13 колонок вокруг игрока), одна колонка за кадр. На каждый чанк "
+        "приходится 12 материалов и MeshCollider, поэтому основной интерес представляют стриминг "
+        "и генерация мира, а не рендер.", False)])
 
-    # ---------------------------------------------------------------- методика
-    document.add_heading("4. Методика измерений", level=1)
-    p(document, "Сценарий замера повторяет типичную игровую нагрузку и выполняется автоматически:")
-    bullet(document, "спокойный обзор (5 с) — мир загружен, игрок удерживается над поверхностью;")
-    bullet(document, "телепорт на 256 блоков — выгрузка старых 13 колонок и загрузка 12 новых;")
-    bullet(document, "правка блоков (3 с) — установка/удаление блока каждые 150 мс, то есть пересборка меша "
-                     "и перезапекание коллайдера.")
-    p(document, "Каждый кадр сниматель пишет в CSV: время кадра по стенным часам, память, GC-аллокации и "
-                "счётчики ProfilerRecorder. Счётчики Profiler отдают значение предыдущего кадра, поэтому при "
-                "анализе они сдвинуты по корреляции с временем кадра — иначе пик 997 мс «приписывался» бы "
-                "следующему кадру.")
-    p(document, "Выполнено два прогона. Первый использовался для скриншотов Profiler и игры, но его кадры "
-                "правки блоков оказались загрязнены работой редактора (снятие скриншотов, переключение окон). "
-                "Второй прогон — чистый: во время замера редактор не трогали, скриншоты не снимались. "
-                "В отчёт вошли данные второго прогона, скриншоты Profiler — из первого (кадр 1446).")
+    mixed_paragraph(document, [(
+        "Профилирование выполнялось в режиме Play Mode. В Profiler были включены модули CPU Usage, "
+        "GPU Usage, Rendering, Memory и Physics, велась запись .raw; дополнительно снимались счётчики "
+        "ProfilerRecorder (CPU/GPU Frame Time, PlayerLoop, GC Allocated In Frame, Triangles Count, "
+        "SetPass Calls Count) и разбирался кадр в Frame Debugger. Сценарий замера: 5 секунд в покое, "
+        "затем телепорт на 256 блоков (выгрузка старых колонок и загрузка 12 новых) и 3 секунды правки "
+        "блоков.", False)])
 
-    # ---------------------------------------------------------------- результаты
-    document.add_heading("5. Результаты профилирования", level=1)
-    p(document, "Сводка по этапам (чистый прогон, 1558 кадров):", bold=True, space_after=4)
-    rows = []
-    for phase in ("steady", "traversal", "editing"):
-        item = stages[phase]
-        rows.append([
-            STAGE_TITLES[phase],
-            item["frames"],
-            "{0:.2f}".format(item["wall_s"]),
-            "{0:.1f}".format(item["fps"]),
-            "{0:.2f}".format(item["dt_avg"]),
-            "{0:.2f}".format(item["dt_p50"]),
-            "{0:.2f}".format(item["dt_p95"]),
-            "{0:.1f}".format(item["dt_max"]),
-            "{0:.1f}".format(item["over_16_7_pct"]),
-            item["columns"],
-            "{0:.1f}".format(item["gc_mb"]),
-        ])
-    add_table(document,
-              ["Этап", "Кадров", "Длит., с", "FPS", "avg, мс", "p50, мс", "p95, мс", "max, мс",
-               "> 16.7 мс, %", "Колонок", "GC, МБ"],
-              rows, widths=[3.1, 1.3, 1.3, 1.3, 1.4, 1.4, 1.4, 1.5, 1.9, 1.5, 1.4], font_size=8.5)
+    mixed_paragraph(document, [(
+        "В покое кадр занимает в среднем 5.7 мс (p95 7.3 мс, около 174 FPS в редакторе), GPU — около 1 мс. "
+        "На телепорте появляется кадр длиной 997 мс: почти всё это время (968.7 мс) приходится на "
+        "PlayerLoop, то есть на синхронную генерацию и выгрузку колонок в VoxelEngine.Update. "
+        "10 кадров из 285 длиннее 100 мс, и в них проходит 2187 мс из 3969 мс — 55 % времени фазы. "
+        "Правка одного блока стоит 35–70 мс: пересобирается весь меш чанка и перезапекается MeshCollider.", False)])
 
-    p(document, "Общая картина: в покое сцена укладывается в 7 мс (p95), но на телепорте появляется кадр "
-                "длиной {0:.0f} мс, после которого идут кадры по 100–200 мс. В правке блоков каждый акт "
-                "установки/удаления даёт кадр 35–70 мс.".format(traversal["dt_max"]))
+    mixed_paragraph(document, [(
+        "Рендер узким местом не является: около 30 SetPass calls, 115–126 тыс. треугольников, GPU около "
+        "1 мс. Frame Debugger показывает 145 событий кадра — depth prepass, GBuffer, motion vectors, SSAO "
+        "и четыре прохода теней.", False)])
 
-    add_figure(document, os.path.join(lab_dir, "charts", "01_timeline.png"),
-               "Рис. 1. Профиль кадров: покой → телепорт (пик 997 мс) → правка блоков", 16.0)
+    document.add_paragraph()
+    add_picture(document, os.path.join(lab_dir, "captures", "profiler_spike.png"), 16.0)
+    caption(document, "Рис. 1. Окно Unity Profiler на кадре-пике: 727 мс, PlayerLoop 703.8 мс, "
+                      "GC 3.1 МБ, время сосредоточено в VoxelEngine.Update")
 
-    p(document, "Из {0} кадров фазы телепорта {1} кадров длиннее 100 мс, и в них прошло {2:.0f} мс из {3:.0f} мс — "
-                "то есть больше половины времени фазы приходится на 10 «тяжёлых» кадров. Остальные кадры "
-                "короткие (медиана 4.8 мс). Это классическая картина синхронной генерации «по одной колонке "
-                "за кадр».".format(traversal["frames"], 10, 2187, 3969))
+    add_picture(document, os.path.join(lab_dir, "captures", "profiler_only.png"), 16.0)
+    caption(document, "Рис. 2. Unity Profiler: модули CPU/GPU/Rendering/Memory и таймлайн всего замера")
 
-    add_figure(document, os.path.join(lab_dir, "charts", "02_phases.png"),
-               "Рис. 2. Среднее, p95 и максимум времени кадра по этапам", 14.0)
+    mixed_paragraph(document, [(
+        "Причины просадок: генерация колонки выполняется целиком в одном кадре (рельеф, пещеры, "
+        "структуры, четыре меша и коллайдеры), в этом же кадре выгружаются дальние колонки (52 вызова "
+        "Chunk.OnDestroy), а на колонку приходится около 2.6 МБ GC-аллокаций. Правка блока пересобирает "
+        "весь меш чанка и заново запекает PhysX-коллайдер.", False)])
 
-    p(document, "Счётчики Profiler по этапам (медианы/средние):", bold=True, space_after=4)
-    counter_rows = []
-    for phase in ("steady", "traversal", "editing"):
-        item = stages[phase]
-        counter_rows.append([
-            STAGE_TITLES[phase],
-            "{0:.2f}".format(item.get("cpu_main_avg", 0)),
-            "{0:.2f}".format(item.get("cpu_main_p95", 0)),
-            "{0:.2f}".format(item.get("gpu_avg", 0)),
-            "{0:.2f}".format(item.get("player_p95", 0)),
-            "{0:.3f}".format(item.get("physics_p95", 0)),
-            int(item["triangles_median"]),
-            int(item["setpass_median"]),
-        ])
-    add_table(document,
-              ["Этап", "CPU main avg, мс", "CPU main p95, мс", "GPU avg, мс", "PlayerLoop p95, мс",
-               "Physics p95, мс", "Треугольники", "SetPass"],
-              counter_rows, widths=[3.2, 2.2, 2.2, 1.9, 2.2, 1.9, 2.1, 1.5], font_size=8.5)
+    mixed_paragraph(document, [(
+        "Методы устранения: ранний выход в StructureGenerator по дешёвому хэш-броску редкости до запроса "
+        "высоты и биома; пул чанков и переиспользование временных массивов; обновление мешей соседних "
+        "колонок без повторного запекания коллайдеров; локальные выборки блоков и кэш назначения "
+        "материалов; бюджет генерации по времени и вынос тяжёлых расчётов в Burst-джобы; частичная "
+        "пересборка меша при правке блоков.", False)])
 
-    p(document, "Топ кадров-пиков (после выравнивания счётчиков):", bold=True, space_after=4)
-    spike_rows = []
-    for index, spike in enumerate(spikes[:8], start=1):
-        spike_rows.append([
-            index,
-            "{0:.2f}".format(spike["t"]),
-            STAGE_TITLES.get(spike["phase"], spike["phase"]),
-            "{0:.1f}".format(spike["dt_ms"]),
-            "{0:.1f}".format(spike["player_ms"]) if spike["player_ms"] is not None else "—",
-            "{0:.2f}".format(spike["gpu_ms"]) if spike["gpu_ms"] is not None else "—",
-            "{0:.2f}".format(spike["gc_mb"]),
-        ])
-    add_table(document, ["№", "t, с", "Этап", "Кадр, мс", "PlayerLoop, мс", "GPU, мс", "GC, МБ"],
-              spike_rows, widths=[0.9, 1.5, 3.2, 1.8, 2.6, 1.8, 1.8], font_size=8.5)
-
-    add_figure(document, os.path.join(lab_dir, "charts", "03_memory.png"),
-               "Рис. 3. GC-аллокации по кадрам и память (в редакторе в счётчик попадает и работа редактора)", 16.0)
-
-    add_figure(document, os.path.join(lab_dir, "charts", "04_rendering.png"),
-               "Рис. 4. Модуль Rendering: треугольники и SetPass calls (медиана по 31 кадру)", 15.0)
-
-    add_figure(document, os.path.join(lab_dir, "charts", "05_editing.png"),
-               "Рис. 5. Правка блоков: кадры с пересборкой меша и перезапеканием коллайдера", 16.0)
-
-    p(document, "Окно Profiler на кадре-пике: 727 мс, PlayerLoop 703.8 мс, GC 3.1 МБ, GPU 26.6 мс. "
-                "В иерархии кадра время целиком лежит в VoxelEngine.Update (self 699.7 мс), а также видно "
-                "множество вызовов Chunk.OnDestroy — это выгрузка старых колонок при телепорте.")
-    add_figure(document, os.path.join(lab_dir, "captures", "profiler_spike.png"),
-               "Рис. 6. Unity Profiler: выбран кадр-пик 727 мс, видно время PlayerLoop и GC-аллокации", 16.5)
-    add_figure(document, os.path.join(lab_dir, "captures", "profiler_only.png"),
-               "Рис. 7. Unity Profiler: модули CPU/GPU/Rendering/Memory и таймлайн всего замера", 16.5)
-
-    add_figure(document, os.path.join(lab_dir, "captures", "shot_01_steady.png"),
-               "Рис. 8. Сцена TestScene в режиме Play (воксельный мир, вода, пляж)", 15.5)
-
-    # ---------------------------------------------------------------- проблемы
-    document.add_heading("6. Выявленные проблемы", level=1)
-    add_table(document,
-              ["№", "Проблема", "Где видно", "Метрика", "Метод устранения"],
-              [
-                  ["1", "Синхронная генерация колонки в Update: 4 чанка, рельеф, пещеры, структуры, меши, "
-                        "коллайдеры — всё в одном кадре",
-                   "VoxelEngine.Update, World.CreateColumn", "пик 997 мс (PlayerLoop 968.7 мс), "
-                                                             "10 кадров > 100 мс", "Разбить генерацию на этапы между кадрами, "
-                                                                                   "бюджет по времени, вынести меши в джобы"],
-                  ["2", "Выгрузка дальних колонок в том же кадре: 52 Chunk.OnDestroy и пересборка соседей",
-                   "VoxelEngine.UnloadDistant, Chunk.OnDestroy", "в кадре-пике видно десятки Chunk.OnDestroy",
-                   "Отложенная выгрузка, пул чанков, пересборка соседей без запекания коллайдеров"],
-                  ["3", "GC-аллокации на колонку: массивы высот/биомов, списки мешей, новые GameObject/Mesh",
-                   "World.CreateColumn, Chunk", "2.6 МБ/колонку, пики 4.7 МБ/кадр",
-                   "Пул чанков и переиспользование массивов, NativeArray для мешей"],
-                  ["4", "Правка блока пересобирает весь меш чанка и перезапекает MeshCollider",
-                   "World.SetBlock, Chunk.RebuildMesh", "p95 35.9 мс, max 71 мс на кадр",
-                   "Частичная пересборка меша, отложенный кукинг коллайдера, отдельный слой для правок"],
-                  ["5", "Расстановка структур перебирает площадь колонки с запасом и на каждой клетке "
-                        "запрашивает высоту и биом",
-                   "StructureGenerator.Place", "входит в 100–200 мс кадры стриминга",
-                   "Ранний выход по дешёвому хэш-броску редкости до шумовых запросов"],
-                  ["6", "Генерация 3D-плотности и пещер — самые тяжёлые части колонки",
-                   "DensityGenerator.FillColumn, CaveGenerator.Carve", "входят в кадры 100–200 мс",
-                   "Считать в Burst-джобах с запасом на кадр, кэшировать границы чанков"],
-                  ["7", "В покое периодические кадры 30–37 мс (2.4 % кадров > 16.7 мс) при среднем 5.7 мс",
-                   "GC/редактор", "max 37 мс в покое", "Проверить на билде: часть фона — EditorLoop и Profiler"],
-              ],
-              widths=[0.7, 6.0, 3.7, 3.6, 4.4], font_size=8.2)
-
-    # ---------------------------------------------------------------- методы
-    document.add_heading("7. Предложенные методы устранения", level=1)
-    p(document, "Код в этой ветке не меняется: ниже — рекомендации, которые уже реализованы в отдельной "
-                "оптимизированной ветке проекта и могут быть перенесены сюда.")
-    bullet(document, "Ранний выход в StructureGenerator: сначала дешёвый хэш-бросок редкости, и только при "
-                     "попадании в порог — запрос высоты и биома (снимает большую часть стоимости структур).")
-    bullet(document, "Пул чанков и переиспользование временных массивов высот/биомов/колонки: меньше "
-                     "GC-аллокаций и никаких Destroy/Instantiate при стриминге.")
-    bullet(document, "При пересборке соседних колонок обновлять только меш, без повторного запекания "
-                     "PhysX-коллайдера: на стыке меняются единичные грани.")
-    bullet(document, "Локальные выборки блоков (SampleBlock) и кэш назначения материалов; корректный AO по "
-                     "локальным координатам.")
-    bullet(document, "Бюджет генерации по времени (а не «одна колонка за кадр»), вынос тяжёлых частей в "
-                     "Burst-джобы и перенос сборки мешей на NativeArray.")
-    bullet(document, "Для правки блоков — частичная пересборка (только затронутые грани) и отложенный "
-                     "кукинг коллайдера.")
-
-    # ---------------------------------------------------------------- выводы
-    document.add_heading("8. Выводы", level=1)
-    bullet(document, "Unity Profiler и счётчики ProfilerRecorder позволили локализовать проблему: в покое "
-                     "сцена укладывается в 7 мс (p95), а на телепорте появляется кадр 997 мс, в котором "
-                     "PlayerLoop занимает 968.7 мс — это синхронная генерация и выгрузка колонок.")
-    bullet(document, "10 кадров из 285 в фазе телепорта длиннее 100 мс, и в них проходит 2187 мс из 3969 мс "
-                     "(55 % времени фазы). Средний FPS на телепорте — 71.8 при 174 в покое.")
-    bullet(document, "Правка блока стоит 35–70 мс на кадр: полная пересборка меша чанка и перезапекание "
-                     "MeshCollider — заметная проблема для геймплея.")
-    bullet(document, "Рендер не является узким местом: около 30 SetPass calls, 115–126 тыс. треугольников "
-                     "(медиана), GPU ~1 мс; Frame Debugger показывает 145 событий кадра, включая четыре "
-                     "прохода теней и SSAO.")
-    bullet(document, "Основные направления оптимизации — структуры, пул чанков, отказ от запекания "
-                     "коллайдеров соседей и бюджет генерации; они вынесены в отдельную ветку, чтобы эта "
-                     "ветка оставалась базовым замером «до».")
-
-    # ---------------------------------------------------------------- приложение
-    document.add_heading("Приложение А. Файлы и воспроизведение", level=1)
-    p(document, "Артефакты замера:")
-    bullet(document, "Docs/lab1/captures/frames_clean.csv — покадровые метрики чистого прогона;")
-    bullet(document, "Docs/lab1/captures/summary_clean.txt — сводка по этапам;")
-    bullet(document, "Docs/lab1/captures/profiler_spike.png, profiler_only.png — скриншоты окна Profiler;")
-    bullet(document, "Docs/lab1/captures/shot_01..03.png — кадры сцены из Game View;")
-    bullet(document, "Docs/lab1/charts — графики и таблицы, собранные analyze_editor_capture.py.")
-    p(document, "Запись .raw для Profile Analyzer лежит вне репозитория: "
-                "C:\\Addons\\Work\\Unity\\Projects\\lr1-raw\\ (файлы lr1.raw, lr1_clean.raw, lr2.raw). "
-                "Их можно открыть в Unity Profiler кнопкой Load или в Profile Analyzer.")
-    p(document, "Повторение: открыть Assets/TestScene.unity, включить в Profiler модули CPU/GPU/Rendering/"
-                "Memory/Physics, нажать Play и запустить сниматель (Python-скрипт анализа — "
-                "Docs/lab1/tools/analyze_editor_capture.py; отчёт собирается build_report.py).", size=11)
+    mixed_paragraph(document, [(
+        "Вывод: Unity Profiler позволил локализовать узкие места. Игра укладывается в бюджет кадра "
+        "в покое, но синхронная генерация и выгрузка колонок дают кадры до 997 мс, а правка блока — "
+        "35–70 мс. Рендер не ограничивает производительность. Перечисленные методы реализованы "
+        "в отдельной оптимизированной ветке проекта.", False)])
 
     document.save(output_path)
     print("Сохранено:", output_path)

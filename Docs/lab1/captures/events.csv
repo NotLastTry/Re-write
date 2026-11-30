@@ -1,5 +1,0 @@
-t,phase,event,chunks,columns,pending
-33.181,steady,world_loaded,52,13,0
-41.185,traversal,teleport+256,52,13,0
-46.085,editing,traversal_done,52,13,0
-50.127,finished,editing_done,52,13,0
