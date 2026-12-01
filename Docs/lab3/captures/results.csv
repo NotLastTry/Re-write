@@ -1,0 +1,9 @@
+config;fps;avg_ms;p95_ms;batches;setpass;triangles;gpu_ms
+baseline;271.8;3.68;4.32;0;0;0;3.35
+lod_off;242.3;4.13;4.71;0;0;0;3.99
+instancing_off;271.2;3.69;4.27;0;0;0;3.46
+occlusion_off;271.7;3.68;4.38;0;0;0;3.40
+shadows_off;391.7;2.55;3.00;0;0;0;2.44
+two_lights;294.8;3.39;3.86;0;0;0;3.32
+ambient_only;435.3;2.30;2.79;0;0;0;2.16
+baked;433.5;2.31;2.79;0;0;0;2.24
