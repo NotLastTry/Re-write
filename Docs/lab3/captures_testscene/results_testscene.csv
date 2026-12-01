@@ -1,0 +1,7 @@
+config;fps;avg_ms;p95_ms;gpu_ms;triangles
+baseline_lod_off;366.9;2.73;3.12;2.69;101636
+lod_on;373.3;2.68;3.08;2.66;47598
+occlusion_off;352.3;2.84;3.38;2.81;47598
+shadows_off;470.2;2.13;2.14;2.10;47598
+extra_lights;218.0;4.59;5.11;4.52;47598
+ambient_only;478.3;2.09;2.20;2.04;47598

@@ -54,6 +54,10 @@ namespace Voxels
         MeshCollider _meshCollider;
         Mesh _mesh;
 
+        // LOD: упрощённые меши строятся из тех же вокселей с шагом stride.
+        readonly Dictionary<int, Mesh> _lodMeshes = new Dictionary<int, Mesh>();
+        int _lodStride = 1;
+
         public ChunkId Id { get; private set; }
         public ushort[] Voxels => _voxels;
         public bool IsEmpty { get; private set; } = true;
@@ -134,7 +138,137 @@ namespace Voxels
         {
             if (_mesh != null)
                 Destroy(_mesh);
+
+            foreach (Mesh lodMesh in _lodMeshes.Values)
+            {
+                if (lodMesh != null)
+                    Destroy(lodMesh);
+            }
         }
+
+        /// <summary>
+        /// Переключает чанк на упрощённый меш (stride 2, 4...). stride == 1 — полный меш.
+        /// Упрощённый меш строится один раз и кэшируется; коллайдер у далёких чанков отключается.
+        /// </summary>
+        public void ApplyLod(World world, int stride)
+        {
+            if (world == null)
+                return;
+
+            if (stride < 1)
+                stride = 1;
+
+            if (stride == _lodStride)
+                return;
+
+            _lodStride = stride;
+
+            if (stride == 1)
+            {
+                _meshFilter.sharedMesh = _mesh;
+                if (_meshCollider != null)
+                {
+                    _meshCollider.sharedMesh = _mesh;
+                    _meshCollider.enabled = true;
+                }
+                return;
+            }
+
+            if (!_lodMeshes.TryGetValue(stride, out Mesh lodMesh) || lodMesh == null)
+            {
+                lodMesh = BuildLodMesh(world, stride);
+                _lodMeshes[stride] = lodMesh;
+            }
+
+            _meshFilter.sharedMesh = lodMesh;
+
+            if (_meshCollider != null)
+                _meshCollider.enabled = false;
+        }
+
+        /// <summary>Упрощённый меш: ячейки stride×stride×stride, только видимые грани.</summary>
+        Mesh BuildLodMesh(World world, int stride)
+        {
+            var vertices = new List<Vector3>();
+            var normals = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var triangles = CreateTriangleLists();
+
+            const int size = VoxelConstants.ChunkSize;
+            int originX = Id.X * size;
+            int originY = Id.Y * size;
+            int originZ = Id.Z * size;
+            int cells = size / stride;
+
+            for (int cx = 0; cx < cells; cx++)
+            {
+                for (int cy = 0; cy < cells; cy++)
+                {
+                    for (int cz = 0; cz < cells; cz++)
+                    {
+                        int x = cx * stride;
+                        int y = cy * stride;
+                        int z = cz * stride;
+                        ushort block = this[x, y, z];
+                        if (block == BlockType.Air)
+                            continue;
+
+                        for (int face = 0; face < FaceDirections.Length; face++)
+                        {
+                            Vector3Int direction = FaceDirections[face];
+                            int nx = x + direction.x * stride;
+                            int ny = y + direction.y * stride;
+                            int nz = z + direction.z * stride;
+
+                            ushort neighbour;
+                            if (nx >= 0 && nx < size && ny >= 0 && ny < size && nz >= 0 && nz < size)
+                                neighbour = this[nx, ny, nz];
+                            else
+                                neighbour = world.GetBlock(originX + nx, originY + ny, originZ + nz);
+
+                            if (block == BlockType.Water)
+                            {
+                                if (neighbour != BlockType.Air)
+                                    continue;
+                            }
+                            else if (neighbour != BlockType.Air && neighbour != BlockType.Water)
+                            {
+                                continue;
+                            }
+
+                            int baseIndex = vertices.Count;
+                            Vector3[] quad = FaceVertices[face];
+                            var normal = new Vector3(direction.x, direction.y, direction.z);
+
+                            for (int i = 0; i < 4; i++)
+                            {
+                                vertices.Add(new Vector3(x, y, z) + quad[i] * stride);
+                                normals.Add(normal);
+                                uvs.Add(QuadUvs[i] * stride);
+                            }
+
+                            List<int> list = triangles[block];
+                            for (int i = 0; i < QuadTriangles.Length; i++)
+                                list.Add(baseIndex + QuadTriangles[i]);
+                        }
+                    }
+                }
+            }
+
+            var mesh = new Mesh { name = "Chunk LOD " + stride, indexFormat = IndexFormat.UInt32 };
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(normals);
+            mesh.SetUVs(0, uvs);
+            mesh.subMeshCount = BlockType.Count;
+
+            for (int i = 0; i < BlockType.Count; i++)
+                mesh.SetTriangles(triangles[i], i);
+
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        public int LodStride => _lodStride;
 
         public void Initialize(ChunkId id)
         {
