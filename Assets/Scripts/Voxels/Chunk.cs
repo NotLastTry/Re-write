@@ -169,6 +169,35 @@ namespace Voxels
         /// <summary>Коллайдер ждёт отложенного обновления после правки блоков.</summary>
         public bool ColliderDirty => _colliderDirty;
 
+        /// <summary>Готовит чанк к возврату в пул: освобождает меш и коллайдер, выключает объект.</summary>
+        public void ResetForPool()
+        {
+            _mesh.Clear();
+            _meshRenderer.enabled = false;
+
+            if (_meshCollider != null)
+            {
+                _meshCollider.sharedMesh = null;
+                _meshCollider.enabled = false;
+            }
+
+            HasBlocks = false;
+            IsEmpty = true;
+            _colliderDirty = false;
+            gameObject.SetActive(false);
+        }
+
+        /// <summary>Достаёт чанк из пула под новую колонку.</summary>
+        public void Revive(ChunkId id)
+        {
+            gameObject.SetActive(true);
+            Initialize(id);
+
+            System.Array.Clear(_voxels, 0, _voxels.Length);
+            HasBlocks = false;
+            IsEmpty = true;
+        }
+
         /// <summary>Строит меш: только грани на стыке с воздухом.</summary>
         public void RebuildMesh(World world, bool updateCollider = true)
         {

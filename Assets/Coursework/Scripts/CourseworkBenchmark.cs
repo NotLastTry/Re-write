@@ -69,6 +69,8 @@ namespace Coursework
                 yield break;
             }
 
+            World.DebugTimings = HasArg("-timings");
+
             _startAllocKb = Profiler.GetTotalAllocatedMemoryLong() / 1024;
             float started = Time.realtimeSinceStartup;
             _engine.StartNewWorld("coursework_bench", 1337);

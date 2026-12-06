@@ -70,16 +70,20 @@ namespace Voxels
             int cellOriginX = chunkX * cellsX;
             int cellOriginZ = chunkZ * cellsZ;
 
+            int gridLength = gx * gy * gz;
             byte[] current;
 
             if (UseJobs)
             {
-                current = BuildCaveGridJobs(gx, gy, gz, pad, cell, cellOriginX, cellOriginZ);
+                _gridResult = Resize(_gridResult, gridLength);
+                current = BuildCaveGridJobs(gx, gy, gz, pad, cell, cellOriginX, cellOriginZ, _gridResult);
             }
             else
             {
-                current = new byte[gx * gy * gz];
-                var next = new byte[current.Length];
+                current = Resize(_gridA, gridLength);
+                _gridA = current;
+                var next = Resize(_gridB, gridLength);
+                _gridB = next;
 
             // Заполнение: вне пещерных зон — сплошной камень,
             // внутри зоны — случайный шум, который сгладит автомат.
@@ -190,7 +194,19 @@ namespace Voxels
             });
         }
 
-        byte[] BuildCaveGridJobs(int gx, int gy, int gz, int pad, int cell, int cellOriginX, int cellOriginZ)
+        byte[] _gridA;
+        byte[] _gridB;
+        byte[] _gridResult;
+
+        static byte[] Resize(byte[] buffer, int length)
+        {
+            if (buffer == null || buffer.Length != length)
+                buffer = new byte[length];
+
+            return buffer;
+        }
+
+        byte[] BuildCaveGridJobs(int gx, int gy, int gz, int pad, int cell, int cellOriginX, int cellOriginZ, byte[] result)
         {
             int length = gx * gy * gz;
 
@@ -242,7 +258,6 @@ namespace Voxels
                     next = swap;
                 }
 
-                var result = new byte[length];
                 current.CopyTo(result);
                 return result;
             }

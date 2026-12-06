@@ -57,10 +57,16 @@ namespace Voxels
 
         public bool HasColumn(int chunkX, int chunkZ) => _chunks.ContainsKey(new ChunkId(chunkX, 0, chunkZ));
 
+        public static bool DebugTimings;
+
+        readonly Stack<Chunk> _chunkPool = new Stack<Chunk>();
+
         /// <summary>Создаёт колонку: 4 чанка по высоте из одного прохода по высотам.</summary>
         public void CreateColumn(int chunkX, int chunkZ, Transform parent, bool deferMesh = false)
         {
             using var columnMarker = VoxelProfiler.Column.Auto();
+            var timing = DebugTimings ? System.Diagnostics.Stopwatch.StartNew() : null;
+            _stageGc = DebugTimings ? System.GC.GetTotalMemory(false) : 0;
 
             if (HasColumn(chunkX, chunkZ))
                 return;
@@ -74,18 +80,16 @@ namespace Voxels
             for (int chunkY = 0; chunkY < VoxelConstants.ChunksInHeight; chunkY++)
             {
                 var id = new ChunkId(chunkX, chunkY, chunkZ);
-
-                var gameObject = new GameObject("Chunk");
-                gameObject.transform.SetParent(parent, false);
-
-                var chunk = gameObject.AddComponent<Chunk>();
-                chunk.Initialize(id);
+                Chunk chunk = RentChunk(parent);
+                chunk.Revive(id);
                 chunk.HasBlocks = false;
 
                 voxels[chunkY] = chunk.Voxels;
                 _chunks[id] = chunk;
                 column[chunkY] = chunk;
             }
+
+            LogStage("chunks", timing);
 
             if (UseDensity)
             {
@@ -104,13 +108,17 @@ namespace Voxels
             }
 
             // Вырезаем пещеры во всех четырёх чанках колонки сразу.
+            LogStage("fill", timing);
             Caves.Carve(chunkX, chunkZ, heights, voxels);
 
             // Деревья и камни ставим после пещер, чтобы они не висели в воздухе.
+            LogStage("caves", timing);
             Structures.Place(this, chunkX, chunkZ, voxels);
 
             // Правки игрока накладываются поверх сгенерированного мира.
+            LogStage("structures", timing);
             ApplyEdits(chunkX, chunkZ, voxels);
+            LogStage("edits", timing);
 
             for (int chunkY = 0; chunkY < column.Length; chunkY++)
             {
@@ -128,7 +136,39 @@ namespace Voxels
 
             // Соседние колонки могли быть отмешированы раньше, когда этой ещё не было:
             // на стыке они считали грани по генератору, без пещер.
+            LogStage("meshes", timing);
             RebuildNeighbourColumns(chunkX, chunkZ);
+        }
+
+        Chunk RentChunk(Transform parent)
+        {
+            if (_chunkPool.Count > 0)
+            {
+                Chunk pooled = _chunkPool.Pop();
+                pooled.transform.SetParent(parent, false);
+                return pooled;
+            }
+
+            var gameObject = new GameObject("Chunk");
+            gameObject.transform.SetParent(parent, false);
+            return gameObject.AddComponent<Chunk>();
+        }
+
+        static long _stageGc;
+
+        static void LogStage(string stage, System.Diagnostics.Stopwatch watch)
+        {
+            if (watch == null)
+                return;
+
+            long gc = System.GC.GetTotalMemory(false);
+            long gcDelta = (gc - _stageGc) / 1024;
+            _stageGc = gc;
+
+            UnityEngine.Debug.Log("[World] " + stage + ": " +
+                                  watch.Elapsed.TotalMilliseconds.ToString("F1") + " мс, GC +" +
+                                  gcDelta + " КБ");
+            watch.Restart();
         }
 
         void RebuildNeighbourColumns(int chunkX, int chunkZ)
@@ -216,6 +256,8 @@ namespace Voxels
         /// <summary>Выгружает колонку: уничтожает 4 чанка и чистит кэш высот.</summary>
         public void RemoveColumn(int chunkX, int chunkZ, bool rebuildNeighbours = true)
         {
+            var timing = DebugTimings ? System.Diagnostics.Stopwatch.StartNew() : null;
+            int removed = 0;
             for (int chunkY = 0; chunkY < VoxelConstants.ChunksInHeight; chunkY++)
             {
                 var id = new ChunkId(chunkX, chunkY, chunkZ);
@@ -225,7 +267,14 @@ namespace Voxels
                 _chunks.Remove(id);
 
                 if (chunk != null)
-                    Object.Destroy(chunk.gameObject);
+                {
+                    chunk.ResetForPool();
+
+                    if (_chunkPool.Count < 128)
+                        _chunkPool.Push(chunk);
+                    else
+                        Object.Destroy(chunk.gameObject);
+                }
             }
 
             Generator.ForgetColumn(chunkX, chunkZ);

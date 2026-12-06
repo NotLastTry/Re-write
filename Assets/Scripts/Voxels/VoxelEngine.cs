@@ -350,8 +350,21 @@ namespace Voxels
             _centerX = centerX;
             _centerZ = centerZ;
 
+            var watch = World.DebugTimings ? System.Diagnostics.Stopwatch.StartNew() : null;
             RebuildQueue();
+            LogStage(watch, "queue");
             UnloadDistant();
+            LogStage(watch, "unload");
+        }
+
+        static void LogStage(System.Diagnostics.Stopwatch watch, string stage)
+        {
+            if (watch == null)
+                return;
+
+            UnityEngine.Debug.Log("[Engine] " + stage + ": " +
+                                  watch.Elapsed.TotalMilliseconds.ToString("F1") + " мс");
+            watch.Restart();
         }
 
         void Preload()
