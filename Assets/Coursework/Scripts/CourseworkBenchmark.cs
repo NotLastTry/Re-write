@@ -7,6 +7,8 @@ using System.IO;
 using System.Text;
 using UnityEngine;
 using UnityEngine.Profiling;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.HighDefinition;
 using Voxels;
 
 namespace Coursework
@@ -88,6 +90,8 @@ namespace Coursework
                 _walkDirection = _player.forward;
             }
 
+            ApplyDiagnostics();
+
             yield return new WaitForSeconds(2f);
 
             yield return Run("idle", 5f, null);
@@ -99,6 +103,36 @@ namespace Coursework
 
             yield return Capture();
             Application.Quit();
+        }
+
+        static bool HasArg(string arg)
+        {
+            return Array.IndexOf(Environment.GetCommandLineArgs(), arg) >= 0;
+        }
+
+        void ApplyDiagnostics()
+        {
+            bool noClouds = HasArg("-noclouds");
+            bool noSsao = HasArg("-nossao");
+            bool noSsgi = HasArg("-nossgi");
+
+            if (!noClouds && !noSsao && !noSsgi)
+                return;
+
+            foreach (Volume volume in FindObjectsByType<Volume>(FindObjectsSortMode.None))
+            {
+                if (volume.sharedProfile == null)
+                    continue;
+
+                if (noClouds && volume.sharedProfile.TryGet<VolumetricClouds>(out VolumetricClouds clouds))
+                    clouds.active = false;
+                if (noSsao && volume.sharedProfile.TryGet<ScreenSpaceAmbientOcclusion>(out ScreenSpaceAmbientOcclusion ssao))
+                    ssao.active = false;
+                if (noSsgi && volume.sharedProfile.TryGet<GlobalIllumination>(out GlobalIllumination gi))
+                    gi.active = false;
+            }
+
+            UnityEngine.Debug.Log("[Coursework] диагностика: noclouds=" + noClouds + " nossao=" + noSsao + " nossgi=" + noSsgi);
         }
 
         Transform FindPlayer()
