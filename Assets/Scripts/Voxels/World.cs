@@ -7,6 +7,12 @@ namespace Voxels
     public sealed class World
     {
         readonly Dictionary<ChunkId, Chunk> _chunks = new Dictionary<ChunkId, Chunk>();
+        readonly HashSet<ChunkId> _dirtyMesh = new HashSet<ChunkId>();
+        readonly HashSet<ChunkId> _dirtyColliders = new HashSet<ChunkId>();
+        readonly List<Chunk> _neighbourQueue = new List<Chunk>();
+        readonly List<Chunk> _meshQueue = new List<Chunk>();
+        float _lastEditTime;
+        float _lastNeighbourTime;
 
         // Изменения игрока: колонка -> (локальный индекс блока -> блок).
         readonly Dictionary<long, Dictionary<int, ushort>> _columnEdits =
@@ -46,10 +52,13 @@ namespace Voxels
             }
         }
 
+        /// <summary>Сколько чанков ещё ждёт пересборки меша после стриминга.</summary>
+        public int PendingMeshes => _meshQueue.Count + _neighbourQueue.Count;
+
         public bool HasColumn(int chunkX, int chunkZ) => _chunks.ContainsKey(new ChunkId(chunkX, 0, chunkZ));
 
         /// <summary>Создаёт колонку: 4 чанка по высоте из одного прохода по высотам.</summary>
-        public void CreateColumn(int chunkX, int chunkZ, Transform parent)
+        public void CreateColumn(int chunkX, int chunkZ, Transform parent, bool deferMesh = false)
         {
             using var columnMarker = VoxelProfiler.Column.Auto();
 
@@ -108,7 +117,12 @@ namespace Voxels
                 Chunk chunk = column[chunkY];
                 chunk.HasBlocks = HasAnySolid(chunk.Voxels);
 
-                if (chunk.HasBlocks)
+                if (!chunk.HasBlocks)
+                    continue;
+
+                if (deferMesh)
+                    _meshQueue.Add(chunk);
+                else
                     chunk.RebuildMesh(this);
             }
 
@@ -119,10 +133,62 @@ namespace Voxels
 
         void RebuildNeighbourColumns(int chunkX, int chunkZ)
         {
-            RebuildColumn(chunkX - 1, chunkZ);
-            RebuildColumn(chunkX + 1, chunkZ);
-            RebuildColumn(chunkX, chunkZ - 1);
-            RebuildColumn(chunkX, chunkZ + 1);
+            EnqueueColumnRebuild(chunkX - 1, chunkZ);
+            EnqueueColumnRebuild(chunkX + 1, chunkZ);
+            EnqueueColumnRebuild(chunkX, chunkZ - 1);
+            EnqueueColumnRebuild(chunkX, chunkZ + 1);
+        }
+
+        void EnqueueColumnRebuild(int chunkX, int chunkZ)
+        {
+            for (int chunkY = 0; chunkY < VoxelConstants.ChunksInHeight; chunkY++)
+            {
+                var id = new ChunkId(chunkX, chunkY, chunkZ);
+                if (_chunks.TryGetValue(id, out Chunk chunk) && chunk.HasBlocks)
+                    _neighbourQueue.Add(chunk);
+            }
+        }
+
+        /// <summary>
+        /// Пересобирает стыковые чанки соседних колонок порциями, чтобы создание
+        /// новой колонки не давало кадр в сотни миллисекунд.
+        /// </summary>
+        public void ProcessNeighbourRebuilds(int budget)        {
+            int processed = 0;
+
+            while (_neighbourQueue.Count > 0 && processed < budget)
+            {
+                Chunk chunk = _neighbourQueue[0];
+                _neighbourQueue.RemoveAt(0);
+                processed++;
+
+                if (chunk == null || !chunk.HasBlocks)
+                    continue;
+
+                chunk.RebuildMesh(this, false);
+                _dirtyColliders.Add(chunk.Id);
+                _lastNeighbourTime = Time.time;
+            }
+        }
+
+        /// <summary>Строит меши новых чанков порциями — без кадра в сотни миллисекунд.</summary>
+        public void ProcessMeshQueue(int budget)
+        {
+            int processed = 0;
+
+            while (_meshQueue.Count > 0 && processed < budget)
+            {
+                Chunk chunk = _meshQueue[0];
+                _meshQueue.RemoveAt(0);
+                processed++;
+
+                if (chunk == null || !chunk.HasBlocks)
+                    continue;
+
+                chunk.RebuildMesh(this, false);
+                _dirtyColliders.Add(chunk.Id);
+                _lastNeighbourTime = Time.time;
+            }
         }
 
         void RebuildColumn(int chunkX, int chunkZ)
@@ -341,21 +407,57 @@ namespace Voxels
             if (block != BlockType.Air)
                 chunk.HasBlocks = true;
 
-            chunk.RebuildMesh(this);
+            MarkDirty(id);
 
-            if (localX == 0) RebuildNeighbour(id, -1, 0, 0);
-            if (localX == VoxelConstants.ChunkMask) RebuildNeighbour(id, 1, 0, 0);
-            if (localY == 0) RebuildNeighbour(id, 0, -1, 0);
-            if (localY == VoxelConstants.ChunkMask) RebuildNeighbour(id, 0, 1, 0);
-            if (localZ == 0) RebuildNeighbour(id, 0, 0, -1);
-            if (localZ == VoxelConstants.ChunkMask) RebuildNeighbour(id, 0, 0, 1);
+            if (localX == 0) MarkDirty(new ChunkId(id.X - 1, id.Y, id.Z));
+            if (localX == VoxelConstants.ChunkMask) MarkDirty(new ChunkId(id.X + 1, id.Y, id.Z));
+            if (localY == 0) MarkDirty(new ChunkId(id.X, id.Y - 1, id.Z));
+            if (localY == VoxelConstants.ChunkMask) MarkDirty(new ChunkId(id.X, id.Y + 1, id.Z));
+            if (localZ == 0) MarkDirty(new ChunkId(id.X, id.Y, id.Z - 1));
+            if (localZ == VoxelConstants.ChunkMask) MarkDirty(new ChunkId(id.X, id.Y, id.Z + 1));
         }
 
-        void RebuildNeighbour(ChunkId id, int dx, int dy, int dz)
+        /// <summary>Помечает чанк к пересборке; несколько правок за кадр дают одну пересборку.</summary>
+        void MarkDirty(ChunkId id)
         {
-            var neighbourId = new ChunkId(id.X + dx, id.Y + dy, id.Z + dz);
-            if (_chunks.TryGetValue(neighbourId, out Chunk neighbour))
-                neighbour.RebuildMesh(this);
+            if (!_chunks.ContainsKey(id))
+                return;
+
+            _dirtyMesh.Add(id);
+            _dirtyColliders.Add(id);
+            _lastEditTime = Time.time;
+        }
+
+        /// <summary>
+        /// Пересобирает меши изменённых чанков и один раз перезапекает коллайдеры,
+        /// когда серия правок закончилась (не чаще, чем раз в 0.15 с).
+        /// </summary>
+        public void TickEdits()
+        {
+            if (_dirtyMesh.Count == 0 && _dirtyColliders.Count == 0)
+                return;
+
+            if (_dirtyMesh.Count > 0)
+            {
+                foreach (ChunkId id in _dirtyMesh)
+                {
+                    if (_chunks.TryGetValue(id, out Chunk chunk))
+                        chunk.RebuildMesh(this, false);
+                }
+
+                _dirtyMesh.Clear();
+            }
+
+            if (_dirtyColliders.Count > 0 && Time.time - Mathf.Max(_lastEditTime, _lastNeighbourTime) >= 0.15f)
+            {
+                foreach (ChunkId id in _dirtyColliders)
+                {
+                    if (_chunks.TryGetValue(id, out Chunk chunk))
+                        chunk.ApplyDeferredCollider();
+                }
+
+                _dirtyColliders.Clear();
+            }
         }
     }
 }

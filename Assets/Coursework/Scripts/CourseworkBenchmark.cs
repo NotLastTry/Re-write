@@ -75,7 +75,7 @@ namespace Coursework
             _loadMs = (Time.realtimeSinceStartup - started) * 1000f;
 
             float deadline = Time.realtimeSinceStartup + 90f;
-            while ((_engine.CurrentWorld == null || _engine.PendingColumns > 0) && Time.realtimeSinceStartup < deadline)
+            while ((_engine.CurrentWorld == null || _engine.PendingColumns > 0 || _engine.CurrentWorld.PendingMeshes > 0) && Time.realtimeSinceStartup < deadline)
                 yield return null;
 
             _world = _engine.CurrentWorld;

@@ -164,8 +164,13 @@ namespace Voxels
             set => _voxels[(x * VoxelConstants.ChunkSize + y) * VoxelConstants.ChunkSize + z] = value;
         }
 
+        bool _colliderDirty;
+
+        /// <summary>Коллайдер ждёт отложенного обновления после правки блоков.</summary>
+        public bool ColliderDirty => _colliderDirty;
+
         /// <summary>Строит меш: только грани на стыке с воздухом.</summary>
-        public void RebuildMesh(World world)
+        public void RebuildMesh(World world, bool updateCollider = true)
         {
             using var meshMarker = VoxelProfiler.Mesh.Auto();
             if (!HasBlocks)
@@ -173,6 +178,7 @@ namespace Voxels
                 _mesh.Clear();
                 _meshRenderer.enabled = false;
                 IsEmpty = true;
+                UploadMesh(updateCollider);
                 return;
             }
 
@@ -249,7 +255,33 @@ namespace Voxels
             }
 
             IsEmpty = solidCount == 0;
-            UploadMesh();
+            UploadMesh(updateCollider);
+        }
+
+        /// <summary>Перезапекает коллайдер после серии правок — одним куком вместо каждого блока.</summary>
+        public void ApplyDeferredCollider()
+        {
+            if (!_colliderDirty)
+                return;
+
+            _colliderDirty = false;
+
+            if (_meshCollider == null)
+                return;
+
+            if (_mesh == null || _mesh.vertexCount == 0)
+            {
+                _meshCollider.sharedMesh = null;
+                _meshCollider.enabled = false;
+                return;
+            }
+
+            using (VoxelProfiler.Collider.Auto())
+            {
+                _meshCollider.sharedMesh = null;
+                _meshCollider.sharedMesh = _mesh;
+                _meshCollider.enabled = true;
+            }
         }
 
         void MergeTopFaces()
@@ -429,7 +461,7 @@ namespace Voxels
             return world.GetBlock(worldX, worldY, worldZ) != BlockType.Air;
         }
 
-        void UploadMesh()
+        void UploadMesh(bool updateCollider)
         {
             using var uploadMarker = VoxelProfiler.MeshUpload.Auto();
 
@@ -464,6 +496,12 @@ namespace Voxels
                 _meshRenderer.sharedMaterials = materials;
 
             _meshRenderer.enabled = true;
+
+            if (!updateCollider)
+            {
+                _colliderDirty = true;
+                return;
+            }
 
             if (_meshCollider != null)
             {

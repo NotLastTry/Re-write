@@ -326,12 +326,16 @@ namespace Voxels
                     if (CurrentWorld.HasColumn(column.x, column.y))
                         continue;
 
-                    CurrentWorld.CreateColumn(column.x, column.y, transform);
+                    CurrentWorld.CreateColumn(column.x, column.y, transform, true);
                     budget--;
                 }
             }
 
             UpdateLoadTimer();
+
+            CurrentWorld.TickEdits();
+            CurrentWorld.ProcessMeshQueue(2);
+            CurrentWorld.ProcessNeighbourRebuilds(2);
         }
 
         void UpdateCenter()
