@@ -69,7 +69,7 @@ namespace Coursework
                 yield break;
             }
 
-            World.DebugTimings = HasArg("-timings");
+            TrySetDebugTimings(HasArg("-timings"));
 
             _startAllocKb = Profiler.GetTotalAllocatedMemoryLong() / 1024;
             float started = Time.realtimeSinceStartup;
@@ -77,7 +77,7 @@ namespace Coursework
             _loadMs = (Time.realtimeSinceStartup - started) * 1000f;
 
             float deadline = Time.realtimeSinceStartup + 90f;
-            while ((_engine.CurrentWorld == null || _engine.PendingColumns > 0 || _engine.CurrentWorld.PendingMeshes > 0) && Time.realtimeSinceStartup < deadline)
+            while ((_engine.CurrentWorld == null || _engine.PendingColumns > 0 || PendingMeshes(_engine.CurrentWorld) > 0) && Time.realtimeSinceStartup < deadline)
                 yield return null;
 
             _world = _engine.CurrentWorld;
@@ -106,6 +106,18 @@ namespace Coursework
 
             yield return Capture();
             Application.Quit();
+        }
+
+        static void TrySetDebugTimings(bool value)
+        {
+            System.Reflection.FieldInfo field = typeof(World).GetField("DebugTimings");
+            field?.SetValue(null, value);
+        }
+
+        static int PendingMeshes(World world)
+        {
+            System.Reflection.PropertyInfo property = typeof(World).GetProperty("PendingMeshes");
+            return property != null ? (int)property.GetValue(world) : 0;
         }
 
         static bool HasArg(string arg)
