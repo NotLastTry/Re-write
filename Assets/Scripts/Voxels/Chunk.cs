@@ -174,6 +174,7 @@ namespace Voxels
 
         // LOD: упрощённые меши строятся из тех же вокселей с шагом stride.
         readonly Dictionary<int, Mesh> _lodMeshes = new Dictionary<int, Mesh>();
+        readonly Dictionary<int, Material[]> _lodMaterials = new Dictionary<int, Material[]>();
         int _lodStride = 1;
 
         /// <summary>Переключает чанк на упрощённый меш (2/4 блока на ячейку).</summary>
@@ -191,6 +192,10 @@ namespace Voxels
             {
                 _meshFilter.sharedMesh = _mesh;
 
+                Material[] materials = VoxelMaterials.Get();
+                if (materials != null)
+                    _meshRenderer.sharedMaterials = materials;
+
                 if (_meshCollider != null)
                 {
                     _meshCollider.sharedMesh = _mesh;
@@ -207,6 +212,9 @@ namespace Voxels
             }
 
             _meshFilter.sharedMesh = lod;
+
+            if (_lodMaterials.TryGetValue(stride, out Material[] lodMaterials))
+                _meshRenderer.sharedMaterials = lodMaterials;
 
             if (_meshCollider != null)
                 _meshCollider.enabled = false;
@@ -285,11 +293,29 @@ namespace Voxels
             mesh.SetVertices(vertices);
             mesh.SetNormals(normals);
             mesh.SetUVs(0, uvs);
-            mesh.subMeshCount = BlockType.Count;
 
-            for (int i = 0; i < BlockType.Count; i++)
-                mesh.SetTriangles(triangles[i], i);
+            var used = new List<int>();
+            for (int i = 0; i < triangles.Length; i++)
+            {
+                if (triangles[i].Count > 0)
+                    used.Add(i);
+            }
 
+            mesh.subMeshCount = used.Count;
+
+            Material[] allMaterials = VoxelMaterials.Get();
+            var lodMaterials = new Material[used.Count];
+
+            for (int i = 0; i < used.Count; i++)
+            {
+                int block = used[i];
+                mesh.SetTriangles(triangles[block], i);
+
+                if (allMaterials != null && block < allMaterials.Length)
+                    lodMaterials[i] = allMaterials[block];
+            }
+
+            _lodMaterials[stride] = lodMaterials;
             mesh.RecalculateBounds();
             return mesh;
         }
@@ -649,7 +675,7 @@ namespace Voxels
             _mesh.RecalculateBounds();
 
             Material[] materials = VoxelMaterials.Get();
-            if (materials != null)
+            if (materials != null && _lodStride == 1)
                 _meshRenderer.sharedMaterials = materials;
 
             _meshRenderer.enabled = true;
