@@ -3866,7 +3866,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Voxels.BSLEnvironment
   _sun: {fileID: 450601370}
-  _sunIntensity: 2.05
+  _sunIntensity: 3.14
   _sunColor: {r: 1, g: 0.96, b: 0.9, a: 1}
   _fogEnabled: 1
   _fogColor: {r: 0.55, g: 0.65, b: 0.78, a: 1}

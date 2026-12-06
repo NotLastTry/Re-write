@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace Voxels
@@ -19,6 +20,7 @@ namespace Voxels
         [SerializeField] Text _status;
 
         VoxelEngine _engine;
+        bool _shown;
 
         void Awake()
         {
@@ -26,6 +28,25 @@ namespace Voxels
 
             if (_root != null)
                 _root.SetActive(false);
+        }
+
+        void Update()
+        {
+            if (!_shown)
+                return;
+
+            Keyboard keyboard = Keyboard.current;
+
+            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+            {
+                MainMenu mainMenu = FindAnyObjectByType<MainMenu>();
+
+                if (mainMenu != null)
+                {
+                    Hide();
+                    mainMenu.Show();
+                }
+            }
         }
 
         public void Show()
@@ -36,11 +57,14 @@ namespace Voxels
             if (_root != null)
                 _root.SetActive(true);
 
+            _shown = true;
             Refresh();
         }
 
         public void Hide()
         {
+            _shown = false;
+
             if (_root != null)
                 _root.SetActive(false);
         }

@@ -140,7 +140,32 @@ namespace Voxels
                 _target = Camera.main.transform;
 
             SetPlayerEnabled(false);
-            ShowWorldMenu();
+            ShowMainMenu();
+        }
+
+        void ShowMainMenu()
+        {
+            MainMenu menu = FindAnyObjectByType<MainMenu>();
+
+            if (menu == null)
+            {
+                GameObject prefab = Resources.Load<GameObject>("MainMenu");
+
+                if (prefab != null)
+                {
+                    GameObject instance = Instantiate(prefab);
+                    menu = instance.GetComponent<MainMenu>();
+                }
+            }
+
+            if (menu == null)
+            {
+                Debug.LogWarning("[Voxels] MainMenu не найден — открываю выбор мира напрямую.");
+                ShowWorldMenu();
+                return;
+            }
+
+            menu.Show();
         }
 
         public void StartNewWorld(string name, int seed)
@@ -184,6 +209,10 @@ namespace Voxels
             WorldMenu menu = FindAnyObjectByType<WorldMenu>();
             if (menu != null)
                 menu.Hide();
+
+            MainMenu mainMenu = FindAnyObjectByType<MainMenu>();
+            if (mainMenu != null)
+                mainMenu.Hide();
         }
 
         public void ExitToMenu()

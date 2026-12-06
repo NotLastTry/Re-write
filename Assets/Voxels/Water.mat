@@ -100,7 +100,7 @@ Material:
     - _NormalMap:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
-        m_Offset: {x: 3.8290677, y: 6.892331}
+        m_Offset: {x: 7.8779516, y: 14.180234}
     - _NormalMapOS:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
