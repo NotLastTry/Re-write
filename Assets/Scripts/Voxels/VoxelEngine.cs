@@ -336,6 +336,39 @@ namespace Voxels
             CurrentWorld.TickEdits();
             CurrentWorld.ProcessMeshQueue(2);
             CurrentWorld.ProcessNeighbourRebuilds(2);
+            UpdateLod();
+        }
+
+        public static bool LodEnabled = true;
+
+        void UpdateLod()
+        {
+            if (!LodEnabled || CurrentWorld == null || _target == null)
+                return;
+
+            Vector3 position = _target.position;
+            const float size = VoxelConstants.ChunkSize;
+
+            foreach (var pair in CurrentWorld.Chunks)
+            {
+                Chunk chunk = pair.Value;
+
+                if (chunk == null)
+                    continue;
+
+                Vector3 chunkPosition = chunk.transform.position;
+                float dx = chunkPosition.x + size * 0.5f - position.x;
+                float dz = chunkPosition.z + size * 0.5f - position.z;
+                float distance = Mathf.Sqrt(dx * dx + dz * dz) / size;
+
+                int stride = 1;
+                if (distance > 1.5f)
+                    stride = 2;
+                if (distance > 3.5f)
+                    stride = 4;
+
+                chunk.ApplyLod(CurrentWorld, stride);
+            }
         }
 
         void UpdateCenter()

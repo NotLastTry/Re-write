@@ -99,6 +99,7 @@ namespace Coursework
             yield return Run("idle", 5f, null);
             yield return Run("walk", 8f, Walk);
             yield return Run("view", 6f, ViewFromAbove);
+            UnityEngine.Debug.Log("[Coursework] triangles: " + CountTriangles());
             yield return Run("teleport", 8f, Teleport);
             yield return Run("edit", 6f, Edit);
 
@@ -241,6 +242,25 @@ namespace Coursework
 
         void Teleport(float dt)
         {
+        }
+
+        long CountTriangles()
+        {
+            long total = 0;
+
+            if (_engine == null || _engine.CurrentWorld == null)
+                return 0;
+
+            foreach (var pair in _engine.CurrentWorld.Chunks)
+            {
+                MeshFilter filter = pair.Value != null ? pair.Value.GetComponent<MeshFilter>() : null;
+                Mesh mesh = filter != null ? filter.sharedMesh : null;
+
+                if (mesh != null)
+                    total += mesh.triangles.Length / 3;
+            }
+
+            return total;
         }
 
         void ViewFromAbove(float dt)
