@@ -98,6 +98,7 @@ namespace Coursework
 
             yield return Run("idle", 5f, null);
             yield return Run("walk", 8f, Walk);
+            yield return Run("view", 6f, ViewFromAbove);
             yield return Run("teleport", 8f, Teleport);
             yield return Run("edit", 6f, Edit);
 
@@ -165,6 +166,11 @@ namespace Coursework
                     started = true;
                     TeleportOnce();
                 }
+                else if (!started && phase == "view")
+                {
+                    started = true;
+                    PrepareView();
+                }
 
                 tick?.Invoke(Time.unscaledDeltaTime);
                 frames.Add(Time.unscaledDeltaTime);
@@ -223,6 +229,25 @@ namespace Coursework
 
         void Teleport(float dt)
         {
+        }
+
+        void ViewFromAbove(float dt)
+        {
+        }
+
+        void PrepareView()
+        {
+            if (_player == null || _world == null)
+                return;
+
+            int x = Mathf.FloorToInt(_player.position.x);
+            int z = Mathf.FloorToInt(_player.position.z);
+            int height = _world.GetSurfaceHeight(x, z) + 70;
+
+            _player.position = new Vector3(x, height, z - 50f);
+
+            if (Camera.main != null)
+                Camera.main.transform.rotation = Quaternion.Euler(55f, 0f, 0f);
         }
 
         void TeleportOnce()
