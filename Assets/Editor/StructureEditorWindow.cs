@@ -215,6 +215,7 @@ namespace Voxels.EditorTools
             _definition.MinSurface = EditorGUILayout.IntField("Мин. высота", _definition.MinSurface);
             _definition.MaxSurface = EditorGUILayout.IntField("Макс. высота", _definition.MaxSurface);
             _definition.Rotate = EditorGUILayout.Toggle("Случайный поворот", _definition.Rotate);
+            _definition.MinDistance = EditorGUILayout.IntField("Мин. расстояние", Mathf.Max(0, _definition.MinDistance));
 
             _definition.NeedsFoundation = EditorGUILayout.Toggle("Нужна подсыпка", _definition.NeedsFoundation);
 

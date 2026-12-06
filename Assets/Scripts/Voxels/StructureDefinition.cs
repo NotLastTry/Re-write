@@ -26,6 +26,9 @@ namespace Voxels
         public int MaxSurface = 120;
         public bool Rotate = true;
 
+        [Tooltip("Минимальное расстояние до другой такой же структуры, блоков. 0 — без ограничения.")]
+        [Min(0)] public int MinDistance = 64;
+
         [Header("Подсыпка")]
         public bool NeedsFoundation;
         public ushort FoundationBlock = BlockType.Stone;

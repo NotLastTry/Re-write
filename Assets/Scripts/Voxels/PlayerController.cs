@@ -35,6 +35,9 @@ namespace Voxels
             _controller = GetComponent<CharacterController>();
             _yaw = transform.eulerAngles.y;
 
+            if (GetComponent<PlayerInventory>() == null)
+                gameObject.AddComponent<PlayerInventory>();
+
             var fly = GetComponentInChildren<FlyCamera>();
             if (fly != null)
                 fly.enabled = false;
@@ -72,7 +75,7 @@ namespace Voxels
                 Cursor.visible = true;
             }
 
-            if (Cursor.lockState != CursorLockMode.Locked && mouse.leftButton.wasPressedThisFrame)
+            if (!PlayerInventoryUI.IsOpen && Cursor.lockState != CursorLockMode.Locked && mouse.leftButton.wasPressedThisFrame)
             {
                 Cursor.lockState = CursorLockMode.Locked;
                 Cursor.visible = false;
@@ -84,7 +87,7 @@ namespace Voxels
                 ApplyView();
             }
 
-            if (Cursor.lockState == CursorLockMode.Locked)
+            if (Cursor.lockState == CursorLockMode.Locked && !PlayerInventoryUI.IsOpen)
             {
                 Vector2 delta = mouse.delta.ReadValue() * _lookSensitivity;
                 _yaw += delta.x;
@@ -98,10 +101,13 @@ namespace Voxels
 
             Vector2 input = Vector2.zero;
 
-            if (keyboard.wKey.isPressed) input.y += 1f;
-            if (keyboard.sKey.isPressed) input.y -= 1f;
-            if (keyboard.dKey.isPressed) input.x += 1f;
-            if (keyboard.aKey.isPressed) input.x -= 1f;
+            if (!PlayerInventoryUI.IsOpen)
+            {
+                if (keyboard.wKey.isPressed) input.y += 1f;
+                if (keyboard.sKey.isPressed) input.y -= 1f;
+                if (keyboard.dKey.isPressed) input.x += 1f;
+                if (keyboard.aKey.isPressed) input.x -= 1f;
+            }
 
             input = Vector2.ClampMagnitude(input, 1f);
 
@@ -144,7 +150,7 @@ namespace Voxels
                 if (_controller.isGrounded && _vertical < 0f)
                     _vertical = -2f;
 
-                if (_controller.isGrounded && keyboard.spaceKey.wasPressedThisFrame)
+                if (_controller.isGrounded && !PlayerInventoryUI.IsOpen && keyboard.spaceKey.wasPressedThisFrame)
                     _vertical = Mathf.Sqrt(_jumpHeight * -2f * _gravity);
 
                 _vertical += _gravity * Time.deltaTime;

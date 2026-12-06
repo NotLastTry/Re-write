@@ -233,10 +233,10 @@ namespace Voxels
 
         void SetPlayerEnabled(bool enabled)
         {
-            foreach (PlayerController player in FindObjectsByType<PlayerController>(FindObjectsSortMode.None))
+            foreach (PlayerController player in FindObjectsByType<PlayerController>(FindObjectsInactive.Exclude))
                 player.enabled = enabled;
 
-            foreach (BlockInteraction interaction in FindObjectsByType<BlockInteraction>(FindObjectsSortMode.None))
+            foreach (BlockInteraction interaction in FindObjectsByType<BlockInteraction>(FindObjectsInactive.Exclude))
                 interaction.enabled = enabled;
 
             if (!enabled)

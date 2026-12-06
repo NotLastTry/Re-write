@@ -17,6 +17,7 @@ MonoBehaviour:
   Color: {r: 0.92, g: 0.94, b: 0.98, a: 1}
   Smoothness: 0.35
   Metallic: 0
+  MaterialTemplate: {fileID: 2100000, guid: cfce6f68df1662446825069d1443c72b, type: 2}
   IsSolid: 1
   IsTransparent: 0
   IsWater: 0

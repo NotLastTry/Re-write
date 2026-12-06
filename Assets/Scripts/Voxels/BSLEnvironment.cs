@@ -170,10 +170,30 @@ namespace Voxels
             _filmGrainOverride = _profile.Add<FilmGrain>(true);
 
             _visualEnvironment = _profile.Add<VisualEnvironment>(true);
-            _gradientSky = _profile.Add<GradientSky>(true);
-            _physicallyBasedSky = _profile.Add<PhysicallyBasedSky>(true);
-            _clouds = _profile.Add<VolumetricClouds>(true);
-            _ssao = _profile.Add<ScreenSpaceAmbientOcclusion>(true);
+        }
+
+        void EnsureGradientSky()
+        {
+            if (_gradientSky == null)
+                _gradientSky = _profile.Add<GradientSky>(true);
+        }
+
+        void EnsurePhysicallyBasedSky()
+        {
+            if (_physicallyBasedSky == null)
+                _physicallyBasedSky = _profile.Add<PhysicallyBasedSky>(true);
+        }
+
+        void EnsureClouds()
+        {
+            if (_clouds == null)
+                _clouds = _profile.Add<VolumetricClouds>(true);
+        }
+
+        void EnsureSsao()
+        {
+            if (_ssao == null)
+                _ssao = _profile.Add<ScreenSpaceAmbientOcclusion>(true);
         }
 
         void Apply()
@@ -221,27 +241,50 @@ namespace Voxels
 
             _visualEnvironment.skyType.Override(_skyEnabled ? (int)_skyType : 0);
 
-            _gradientSky.top.Override(_skyTop);
-            _gradientSky.middle.Override(_skyMiddle);
-            _gradientSky.bottom.Override(_skyBottom);
-            _gradientSky.gradientDiffusion.Override(_skyGradientDiffusion);
+            if (_skyEnabled && _skyType == SkyType.Gradient)
+            {
+                EnsureGradientSky();
+                _gradientSky.top.Override(_skyTop);
+                _gradientSky.middle.Override(_skyMiddle);
+                _gradientSky.bottom.Override(_skyBottom);
+                _gradientSky.gradientDiffusion.Override(_skyGradientDiffusion);
+            }
+            else if (_skyEnabled && _skyType == SkyType.PhysicallyBased)
+            {
+                EnsurePhysicallyBasedSky();
+                _physicallyBasedSky.groundTint.Override(_skyGroundTint);
+                _physicallyBasedSky.horizonTint.Override(_skyHorizonTint);
+                _physicallyBasedSky.zenithTint.Override(_skyZenithTint);
+            }
 
-            _physicallyBasedSky.groundTint.Override(_skyGroundTint);
-            _physicallyBasedSky.horizonTint.Override(_skyHorizonTint);
-            _physicallyBasedSky.zenithTint.Override(_skyZenithTint);
+            if (_cloudsEnabled)
+            {
+                EnsureClouds();
+                _clouds.enable.Override(true);
+                _clouds.bottomAltitude.Override(_cloudsBottomAltitude);
+                _clouds.altitudeRange.Override(_cloudsAltitudeRange);
+                _clouds.densityMultiplier.Override(_cloudsDensity);
+                _clouds.shapeFactor.Override(_cloudsShapeFactor);
+                _clouds.scatteringTint.Override(_cloudsScatteringTint);
+                _clouds.ambientLightProbeDimmer.Override(_cloudsAmbientDimmer);
+                _clouds.shadows.Override(_cloudsShadows);
+            }
+            else if (_clouds != null)
+            {
+                _clouds.enable.Override(false);
+            }
 
-            _clouds.enable.Override(_cloudsEnabled);
-            _clouds.bottomAltitude.Override(_cloudsBottomAltitude);
-            _clouds.altitudeRange.Override(_cloudsAltitudeRange);
-            _clouds.densityMultiplier.Override(_cloudsDensity);
-            _clouds.shapeFactor.Override(_cloudsShapeFactor);
-            _clouds.scatteringTint.Override(_cloudsScatteringTint);
-            _clouds.ambientLightProbeDimmer.Override(_cloudsAmbientDimmer);
-            _clouds.shadows.Override(_cloudsShadows);
-
-            _ssao.intensity.Override(_ssaoEnabled ? _ssaoIntensity : 0f);
-            _ssao.radius.Override(_ssaoRadius);
-            _ssao.directLightingStrength.Override(_ssaoDirectLighting);
+            if (_ssaoEnabled)
+            {
+                EnsureSsao();
+                _ssao.intensity.Override(_ssaoIntensity);
+                _ssao.radius.Override(_ssaoRadius);
+                _ssao.directLightingStrength.Override(_ssaoDirectLighting);
+            }
+            else if (_ssao != null)
+            {
+                _ssao.intensity.Override(0f);
+            }
 
             _fog.enableVolumetricFog.Override(_volumetricFogEnabled);
             _fog.albedo.Override(_volumetricFogAlbedo);

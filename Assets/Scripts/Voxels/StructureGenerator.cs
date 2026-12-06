@@ -149,7 +149,7 @@ namespace Voxels
                 return;
 
             int margin = 1;
-            float maxRarity = 0f;
+            bool hasDefinitions = false;
 
             foreach (StructureDefinition definition in Definitions)
             {
@@ -157,10 +157,10 @@ namespace Voxels
                     continue;
 
                 margin = Mathf.Max(margin, Mathf.Max(definition.Size.x, definition.Size.z) + 1);
-                maxRarity = Mathf.Max(maxRarity, definition.Rarity);
+                hasDefinitions = true;
             }
 
-            if (maxRarity <= 0f)
+            if (!hasDefinitions)
                 return;
 
             const int size = VoxelConstants.ChunkSize;
@@ -172,11 +172,32 @@ namespace Voxels
                     int worldX = chunkX * size + x;
                     int worldZ = chunkZ * size + z;
 
-                    float columnRoll = Hash01(worldX, worldZ, Seed + 303);
+                    StructureDefinition chosen = null;
+                    int chosenIndex = -1;
 
-                    // Ранний выход: для подавляющего большинства колонок
-                    // высота и биом не нужны вовсе.
-                    if (columnRoll >= maxRarity)
+                    // Сначала дешёвый выбор по редкости и расстоянию:
+                    // высота и биом считаются только для реального кандидата.
+                    for (int i = 0; i < Definitions.Length; i++)
+                    {
+                        StructureDefinition definition = Definitions[i];
+
+                        if (definition == null)
+                            continue;
+
+                        float roll = Hash01(worldX + i * 17, worldZ - i * 31, Seed + 303);
+
+                        if (roll >= definition.Rarity)
+                            continue;
+
+                        if (!IsSpaced(definition, i, worldX, worldZ, roll))
+                            continue;
+
+                        chosen = definition;
+                        chosenIndex = i;
+                        break;
+                    }
+
+                    if (chosen == null)
                         continue;
 
                     int anchorChunkX = worldX >> VoxelConstants.ChunkShift;
@@ -191,27 +212,53 @@ namespace Voxels
 
                     var biome = (Biome)world.GetBiome(worldX, worldZ);
 
-                    for (int i = 0; i < Definitions.Length; i++)
-                    {
-                        StructureDefinition definition = Definitions[i];
-                        if (definition == null)
-                            continue;
+                    bool[] biomes = chosen.Biomes;
+                    if (biomes == null || (int)biome >= biomes.Length || !biomes[(int)biome])
+                        continue;
 
-                        bool[] biomes = definition.Biomes;
-                        if (biomes == null || (int)biome >= biomes.Length || !biomes[(int)biome])
-                            continue;
+                    if (surface < chosen.MinSurface || surface > chosen.MaxSurface)
+                        continue;
 
-                        if (surface < definition.MinSurface || surface > definition.MaxSurface)
-                            continue;
-
-                        if (columnRoll >= definition.Rarity)
-                            continue;
-
-                        Stamp(world, definition, worldX, worldZ, surface, i);
-                        break;
-                    }
+                    Stamp(world, chosen, worldX, worldZ, surface, chosenIndex);
                 }
             }
+        }
+
+        /// <summary>
+        /// Детерминированный «локальный минимум»: структура ставится, только если
+        /// в радиусе MinDistance нет колонки с более приоритетным хешем.
+        /// Не требует реестра построек и одинаково работает на границах чанков.
+        /// </summary>
+        bool IsSpaced(StructureDefinition definition, int index, int worldX, int worldZ, float roll)
+        {
+            int radius = Mathf.Max(0, definition.MinDistance);
+
+            if (radius == 0)
+                return true;
+
+            int radiusSquared = radius * radius;
+
+            for (int dz = -radius; dz <= radius; dz++)
+            {
+                for (int dx = -radius; dx <= radius; dx++)
+                {
+                    if (dx == 0 && dz == 0)
+                        continue;
+
+                    if (dx * dx + dz * dz > radiusSquared)
+                        continue;
+
+                    float other = Hash01(
+                        worldX + dx + index * 17,
+                        worldZ + dz - index * 31,
+                        Seed + 303);
+
+                    if (other < roll)
+                        return false;
+                }
+            }
+
+            return true;
         }
 
         void Stamp(World world, StructureDefinition definition, int worldX, int worldZ, int surface, int index)

@@ -10,6 +10,9 @@ namespace Voxels
         public Color Color = Color.magenta;
         public float Smoothness = 0.1f;
         public float Metallic;
+
+        [Tooltip("Шаблон материала блока. Если задан, текстура и параметры берутся из него.")]
+        public Material MaterialTemplate;
         public bool IsSolid = true;
         public bool IsTransparent;
         public bool IsWater;

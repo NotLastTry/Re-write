@@ -8,14 +8,9 @@ namespace Voxels
     /// </summary>
     public static class VoxelBootstrap
     {
-        const bool AutoStart = true;
-
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Start()
         {
-            if (!AutoStart)
-                return;
-
             if (Object.FindAnyObjectByType<VoxelEngine>() == null)
             {
                 var root = new GameObject("Voxel World");

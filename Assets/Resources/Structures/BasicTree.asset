@@ -20,5 +20,6 @@ MonoBehaviour:
   MinSurface: 0
   MaxSurface: 120
   Rotate: 1
+  MinDistance: 4
   NeedsFoundation: 0
   FoundationBlock: 1

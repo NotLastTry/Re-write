@@ -16,12 +16,6 @@ namespace Voxels
         public const int SnowLine = 96;
 
         public const int ChunksInHeight = WorldHeight / ChunkSize;
-
-        static VoxelConstants()
-        {
-            if ((1 << ChunkShift) != ChunkSize)
-                Debug.LogError("[Voxels] ChunkShift не соответствует ChunkSize.");
-        }
     }
 
     /// <summary>Идентификаторы блоков: 0 — воздух, остальное — твёрдые блоки.</summary>
@@ -213,35 +207,50 @@ namespace Voxels
             {
                 var block = (ushort)i;
 
-                if (block == BlockType.Water && WaterOverride != null)
+                BlockDefinition definition = BlockDatabase.Current?.Get(block);
+                Material template = definition != null ? definition.MaterialTemplate : null;
+
+                if (template == null && block == BlockType.Water && WaterOverride != null)
                 {
                     _cache[i] = WaterOverride;
                     continue;
                 }
 
-                // Кастомный Shader Graph блока собран как opaque, поэтому
-                // прозрачность воды на нём не включить. Для воды берём HDRP/Lit.
-                Shader shader = block == BlockType.Water && litShader != null ? litShader : fallback;
+                Material material;
 
-                var material = new Material(shader)
+                if (template != null)
                 {
-                    name = "Voxel " + BlockType.GetName(block),
-                    hideFlags = HideFlags.DontSave
-                };
+                    material = new Material(template)
+                    {
+                        name = "Voxel " + BlockType.GetName(block),
+                        hideFlags = HideFlags.DontSave
+                    };
+                }
+                else
+                {
+                    // Кастомный Shader Graph блока собран как opaque, поэтому
+                    // прозрачность воды на нём не включить. Для воды берём HDRP/Lit.
+                    Shader shader = block == BlockType.Water && litShader != null ? litShader : fallback;
 
-                if (material.HasProperty("_BaseColor"))
-                    material.SetColor("_BaseColor", Color.white);
+                    material = new Material(shader)
+                    {
+                        name = "Voxel " + BlockType.GetName(block),
+                        hideFlags = HideFlags.DontSave
+                    };
 
-                Texture2D texture = VoxelTextureFactory.Get(block);
-                if (texture != null && material.HasProperty("_BaseColorMap"))
-                    material.SetTexture("_BaseColorMap", texture);
+                    if (material.HasProperty("_BaseColor"))
+                        material.SetColor("_BaseColor", Color.white);
 
-                if (material.HasProperty("_Smoothness"))
-                    material.SetFloat("_Smoothness", Smoothness(block));
-                if (material.HasProperty("_Metallic"))
-                    material.SetFloat("_Metallic", 0f);
+                    Texture2D texture = VoxelTextureFactory.Get(block);
+                    if (texture != null && material.HasProperty("_BaseColorMap"))
+                        material.SetTexture("_BaseColorMap", texture);
 
-                BlockDefinition definition = BlockDatabase.Current?.Get(block);
+                    if (material.HasProperty("_Smoothness"))
+                        material.SetFloat("_Smoothness", Smoothness(block));
+                    if (material.HasProperty("_Metallic"))
+                        material.SetFloat("_Metallic", 0f);
+                }
+
                 bool isWater = definition != null ? definition.IsWater : block == BlockType.Water;
                 bool transparent = definition != null ? definition.IsTransparent : isWater;
 
@@ -272,11 +281,23 @@ namespace Voxels
 
                     material.renderQueue = (int)RenderQueue.Transparent;
 
-                    Color tint = isWater
-                        ? new Color(0.08f, 0.26f, 0.48f, WaterAlpha)
-                        : new Color(BlockType.GetColor(block).r, BlockType.GetColor(block).g, BlockType.GetColor(block).b, WaterAlpha);
+                    if (template != null)
+                    {
+                        if (isWater && material.HasProperty("_BaseColor"))
+                        {
+                            Color tint = material.GetColor("_BaseColor");
+                            tint.a = WaterAlpha;
+                            material.SetColor("_BaseColor", tint);
+                        }
+                    }
+                    else
+                    {
+                        Color tint = isWater
+                            ? new Color(0.08f, 0.26f, 0.48f, WaterAlpha)
+                            : new Color(BlockType.GetColor(block).r, BlockType.GetColor(block).g, BlockType.GetColor(block).b, WaterAlpha);
 
-                    material.SetColor("_BaseColor", tint);
+                        material.SetColor("_BaseColor", tint);
+                    }
                 }
 
                 _cache[i] = material;

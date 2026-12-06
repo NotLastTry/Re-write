@@ -4,59 +4,18 @@ using UnityEngine.InputSystem;
 namespace Voxels
 {
     /// <summary>
-    /// Копание и установка блоков: луч из камеры в чанк-коллайдер,
-    /// ЛКМ — убрать блок, ПКМ — поставить выбранный. 1..6 — выбор блока.
+    /// Копание и установка блоков. ЛКМ — сломать (выпадает предмет),
+    /// ПКМ — поставить выбранный блок из хотбара, расходуя инвентарь.
     /// </summary>
     public sealed class BlockInteraction : MonoBehaviour
     {
         [SerializeField] float _reach = 8f;
 
-        static readonly ushort[] DefaultPalette =
-        {
-            BlockType.Stone,
-            BlockType.Dirt,
-            BlockType.Grass,
-            BlockType.Sand,
-            BlockType.Snow,
-            BlockType.Water,
-            BlockType.Wood,
-            BlockType.Leaves,
-            BlockType.Cactus
-        };
-
-        static readonly Key[] Digits =
-        {
-            Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5,
-            Key.Digit6, Key.Digit7, Key.Digit8, Key.Digit9
-        };
-
         VoxelEngine _engine;
-        ushort[] _palette = DefaultPalette;
-        int _selected;
 
         void Start()
         {
             _engine = Object.FindAnyObjectByType<VoxelEngine>();
-            BlockDatabase.Ensure();
-            RebuildPalette();
-        }
-
-        void RebuildPalette()
-        {
-            BlockDatabase database = BlockDatabase.Current;
-            if (database == null || database.Blocks == null)
-                return;
-
-            var ids = new System.Collections.Generic.List<ushort>();
-
-            foreach (BlockDefinition definition in database.Blocks)
-            {
-                if (definition != null && definition.IsPlaceable && definition.Id != BlockType.Air)
-                    ids.Add(definition.Id);
-            }
-
-            if (ids.Count > 0)
-                _palette = ids.ToArray();
         }
 
         void Update()
@@ -64,19 +23,12 @@ namespace Voxels
             if (_engine == null || _engine.CurrentWorld == null)
                 return;
 
-            Keyboard keyboard = Keyboard.current;
-            Mouse mouse = Mouse.current;
-
-            if (keyboard == null || mouse == null)
+            if (PlayerInventoryUI.IsOpen)
                 return;
 
-            for (int i = 0; i < Digits.Length && i < _palette.Length; i++)
-            {
-                if (keyboard[Digits[i]].wasPressedThisFrame)
-                    _selected = i;
-            }
+            Mouse mouse = Mouse.current;
 
-            if (Cursor.lockState != CursorLockMode.Locked)
+            if (mouse == null || Cursor.lockState != CursorLockMode.Locked)
                 return;
 
             bool breakBlock = mouse.leftButton.wasPressedThisFrame;
@@ -91,26 +43,43 @@ namespace Voxels
             if (breakBlock)
             {
                 Vector3 inside = hit.point - hit.normal * 0.01f;
-                _engine.CurrentWorld.SetBlock(
-                    Mathf.FloorToInt(inside.x),
-                    Mathf.FloorToInt(inside.y),
-                    Mathf.FloorToInt(inside.z),
-                    BlockType.Air);
-            }
-            else
-            {
-                if (_palette.Length == 0)
+                int blockX = Mathf.FloorToInt(inside.x);
+                int blockY = Mathf.FloorToInt(inside.y);
+                int blockZ = Mathf.FloorToInt(inside.z);
+
+                ushort broken = _engine.CurrentWorld.GetBlock(blockX, blockY, blockZ);
+
+                if (broken == BlockType.Air)
                     return;
 
-                _selected = Mathf.Clamp(_selected, 0, _palette.Length - 1);
+                _engine.CurrentWorld.SetBlock(blockX, blockY, blockZ, BlockType.Air);
 
-                Vector3 outside = hit.point + hit.normal * 0.5f;
-                _engine.CurrentWorld.SetBlock(
-                    Mathf.FloorToInt(outside.x),
-                    Mathf.FloorToInt(outside.y),
-                    Mathf.FloorToInt(outside.z),
-                    _palette[_selected]);
+                if (broken != BlockType.Water)
+                    ItemDrop.Spawn(broken, new Vector3(blockX + 0.5f, blockY + 0.5f, blockZ + 0.5f));
+
+                return;
             }
+
+            PlayerInventory inventory = PlayerInventory.Instance;
+
+            if (inventory == null)
+                return;
+
+            ushort block = inventory.SelectedBlock;
+
+            if (block == BlockType.Air || inventory.Count(block) <= 0)
+                return;
+
+            Vector3 outside = hit.point + hit.normal * 0.5f;
+            int placeX = Mathf.FloorToInt(outside.x);
+            int placeY = Mathf.FloorToInt(outside.y);
+            int placeZ = Mathf.FloorToInt(outside.z);
+
+            if (_engine.CurrentWorld.GetBlock(placeX, placeY, placeZ) != BlockType.Air)
+                return;
+
+            _engine.CurrentWorld.SetBlock(placeX, placeY, placeZ, block);
+            inventory.Remove(block, 1);
         }
     }
 }
