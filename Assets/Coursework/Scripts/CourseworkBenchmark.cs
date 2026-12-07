@@ -181,11 +181,7 @@ namespace Coursework
                     started = true;
                     TeleportOnce();
                 }
-                else if (!started && phase == "view")
-                {
-                    started = true;
-                    PrepareView();
-                }
+
 
                 tick?.Invoke(Time.unscaledDeltaTime);
                 frames.Add(Time.unscaledDeltaTime);

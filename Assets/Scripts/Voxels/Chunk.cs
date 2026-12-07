@@ -220,6 +220,15 @@ namespace Voxels
                 _meshCollider.enabled = false;
         }
 
+        /// <summary>Заранее строит упрощённый меш, чтобы переключение LOD не давало рывков.</summary>
+        public void PrepareLod(World world, int stride)
+        {
+            if (stride <= 1 || _lodMeshes.ContainsKey(stride))
+                return;
+
+            _lodMeshes[stride] = BuildLodMesh(world, stride);
+        }
+
         Mesh BuildLodMesh(World world, int stride)
         {
             const int size = VoxelConstants.ChunkSize;
