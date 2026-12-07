@@ -206,6 +206,8 @@ namespace Voxels
                     continue;
 
                 chunk.RebuildMesh(this, false);
+                chunk.PrepareLod(this, 2);
+                chunk.PrepareLod(this, 4);
                 _dirtyColliders.Add(chunk.Id);
                 _lastNeighbourTime = Time.time;
             }
@@ -226,6 +228,8 @@ namespace Voxels
                     continue;
 
                 chunk.RebuildMesh(this, false);
+                chunk.PrepareLod(this, 2);
+                chunk.PrepareLod(this, 4);
                 _dirtyColliders.Add(chunk.Id);
                 _lastNeighbourTime = Time.time;
             }
