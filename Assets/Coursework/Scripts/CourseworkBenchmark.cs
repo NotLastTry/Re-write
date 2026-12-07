@@ -31,6 +31,8 @@ namespace Coursework
             public long GcKb;
             public long MonoKb;
             public long AllocKb;
+            public int Submeshes;
+            public float TotalAllocMb;
         }
 
         readonly List<Row> _rows = new List<Row>();
@@ -219,7 +221,9 @@ namespace Coursework
                 GpuMs = gpuCount > 0 ? gpuSum / gpuCount : 0f,
                 GcKb = Math.Max(0, (GC.GetTotalMemory(false) - gc0) / 1024),
                 MonoKb = Math.Max(0, (Profiler.GetMonoUsedSizeLong() - mono0) / 1024),
-                AllocKb = Math.Max(0, (Profiler.GetTotalAllocatedMemoryLong() - alloc0) / 1024)
+                AllocKb = Math.Max(0, (Profiler.GetTotalAllocatedMemoryLong() - alloc0) / 1024),
+                Submeshes = CountSubmeshes(),
+                TotalAllocMb = Profiler.GetTotalAllocatedMemoryLong() / 1048576f
             };
 
             _rows.Add(row);
@@ -227,7 +231,8 @@ namespace Coursework
             UnityEngine.Debug.Log(string.Format(CultureInfo.InvariantCulture,
                 "[Coursework] {0}: {1:F1} FPS, кадр {2:F2} мс (p95 {3:F2}, max {4:F2}), GPU {5:F2} мс, GC {6} КБ, Mono {7} КБ, Alloc {8} КБ",
                 row.Phase, 1000f / Mathf.Max(0.0001f, (float)row.AvgMs), row.AvgMs, row.P95Ms, row.MaxMs,
-                row.GpuMs, row.GcKb, row.MonoKb, row.AllocKb));
+                row.GpuMs, row.GcKb, row.MonoKb, row.AllocKb) +
+                ", подмешей " + row.Submeshes + ", память " + row.TotalAllocMb.ToString("F0") + " МБ");
         }
 
         void Walk(float dt)
@@ -242,6 +247,25 @@ namespace Coursework
 
         void Teleport(float dt)
         {
+        }
+
+        int CountSubmeshes()
+        {
+            int total = 0;
+
+            if (_engine == null || _engine.CurrentWorld == null)
+                return 0;
+
+            foreach (var pair in _engine.CurrentWorld.Chunks)
+            {
+                MeshFilter filter = pair.Value != null ? pair.Value.GetComponent<MeshFilter>() : null;
+                Mesh mesh = filter != null ? filter.sharedMesh : null;
+
+                if (mesh != null)
+                    total += mesh.subMeshCount;
+            }
+
+            return total;
         }
 
         long CountTriangles()
@@ -315,14 +339,14 @@ namespace Coursework
         void WriteCsv()
         {
             var csv = new StringBuilder();
-            csv.AppendLine("phase;frames;avg_ms;p95_ms;max_ms;gpu_ms;gc_kb;mono_kb;alloc_kb;load_ms;start_alloc_kb");
+            csv.AppendLine("phase;frames;avg_ms;p95_ms;max_ms;gpu_ms;gc_kb;mono_kb;alloc_kb;submeshes;total_alloc_mb;load_ms;start_alloc_kb");
 
             foreach (Row row in _rows)
             {
                 csv.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                    "{0};{1};{2:F2};{3:F2};{4:F2};{5:F2};{6};{7};{8};{9:F0};{10}",
+                    "{0};{1};{2:F2};{3:F2};{4:F2};{5:F2};{6};{7};{8};{9};{10:F0};{11:F0};{12}",
                     row.Phase, row.Frames, row.AvgMs, row.P95Ms, row.MaxMs, row.GpuMs,
-                    row.GcKb, row.MonoKb, row.AllocKb, _loadMs, _startAllocKb));
+                    row.GcKb, row.MonoKb, row.AllocKb, row.Submeshes, row.TotalAllocMb, _loadMs, _startAllocKb));
             }
 
             File.WriteAllText(Path.Combine(_dir, "results.csv"), csv.ToString(), new UTF8Encoding(true));
